@@ -78,6 +78,7 @@ public final class Brain {
         List<int[]> vouch = new ArrayList<>(); // {감싼 사람, 대상}
         List<int[]> acc = new ArrayList<>();   // {지목한 사람, 대상}
         boolean[] late;
+        boolean[] alive; // al 항목(없으면 모두 살아 있다고 본다)
         List<Rep> rp = new ArrayList<>();
         boolean mad;
 
@@ -87,14 +88,14 @@ public final class Brain {
             f.items = new ArrayList<>(items);
             f.claim = claim.clone(); f.pub = pub.clone(); f.dd = dd.clone(); f.nd = nd.clone(); f.liar = liar.clone(); f.cx = cx.clone();
             f.pol = new ArrayList<>(pol); f.pv = new ArrayList<>(pv); f.rp = new ArrayList<>(rp);
-            f.vouch = new ArrayList<>(vouch); f.acc = new ArrayList<>(acc); f.late = late.clone();
+            f.vouch = new ArrayList<>(vouch); f.acc = new ArrayList<>(acc); f.late = late.clone(); f.alive = alive.clone();
             return f;
         }
 
         void alloc() {
             int n = ids.size();
             claim = new String[n]; pub = new int[n]; Arrays.fill(pub, -1); dd = new int[n];
-            nd = new boolean[n]; liar = new boolean[n]; cx = new double[n]; late = new boolean[n];
+            nd = new boolean[n]; liar = new boolean[n]; cx = new double[n]; late = new boolean[n]; alive = new boolean[n]; Arrays.fill(alive, true);
         }
 
         Integer id(String s) { return s == null ? null : idx.get(s); }
@@ -141,6 +142,11 @@ public final class Brain {
                 case "acc":
                     if (a != null && f.length > 2) { Integer t = id(f[2]); if (t != null && t.intValue() != a.intValue()) acc.add(new int[]{a, t}); }
                     break;
+                case "al": {
+                    Arrays.fill(alive, false);
+                    if (f.length > 1) for (String s : f[1].split(",")) { Integer i = idx.get(s.trim()); if (i != null) alive[i] = true; }
+                    break;
+                }
                 case "mad": mad = true; break;
                 default: break;
             }
@@ -368,6 +374,7 @@ public final class Brain {
     // ---- 관점
     static final class Cons {
         int meI = -1, meT = -1; String myRole; Map<Integer, Character> k = new HashMap<>();
+        boolean hard; // 고수 관점(hard 봇): 아래 hardFactor 를 더 따진다
     }
 
     static Cons cons(Facts f, String me, String constraints) {
@@ -378,8 +385,29 @@ public final class Brain {
             if (p[0].equals("me") && p.length > 1) c.meT = type(p[1]);
             else if (p[0].equals("role") && p.length > 1 && !p[1].isEmpty()) c.myRole = p[1];
             else if (p[0].equals("k") && p.length > 2) { Integer a = f.idx.get(p[1]); if (a != null && !p[2].isEmpty()) c.k.put(a, p[2].charAt(0)); }
+            else if (p[0].equals("hard")) c.hard = true;
         }
         return c;
+    }
+
+    /**
+     * 고수 관점(hard 봇)만 더 따지는 사실:
+     *  1) 게임이 아직 끝나지 않았다 = 살아 있는 사람 중에 마피아(M)나 중립(N)이 있다(마피아가 모두 죽고 중립도 없으면 시민 승으로 끝났을 것).
+     *     처형된 사람이 마지막 마피아였던 세계, 밤에 죽은 사람들이 마피아였던 세계를 걸러 낸다.
+     *  2) 의사를 주장한 시민 팀이 "공격을 막았다" 고 하면 그 대상은 공격받은 사람이라 마피아일 가능성이 낮다(마피아는 팀원을 노리지 않는다. 암살자는 있을 수 있어 0.15).
+     */
+    static double hardFactor(Facts f, int o) {
+        int n = f.ids.size();
+        double x = 1;
+        boolean anyMN = false;
+        for (int i = 0; i < n; i++) if (f.alive[i] && (worlds[o + i] == M || worlds[o + i] == N)) { anyMN = true; break; }
+        if (!anyMN) x *= 0.001;
+        for (Rep r : f.rp) {
+            if (!"doctor".equals(r.role) || !"saved".equals(r.res) || r.tgt < 0) continue;
+            if (!"doctor".equals(f.claim[r.who])) continue;
+            if (worlds[o + r.who] == C && worlds[o + r.tgt] == M) x *= 0.15;
+        }
+        return x;
     }
 
     /** 관점 c 에서의 확률 [종류][참가자]. 맞는 세계가 없으면 null */
@@ -406,6 +434,7 @@ public final class Brain {
             }
             if (!ok) continue;
             double x = w[q];
+            if (c.hard) x *= hardFactor(f, o);
             if (c.myRole != null && UNIQUE.contains(c.myRole) && c.meT == C) {
                 for (int i = 0; i < n; i++) if (i != c.meI && c.myRole.equals(f.claim[i]) && worlds[o + i] == C) x *= eps;
             }
@@ -697,6 +726,7 @@ public final class Brain {
             if (!ok) return 0;
         }
         double x = weight[q];
+        if (c.hard) x *= hardFactor(f, o);
         if (c.myRole != null && UNIQUE.contains(c.myRole) && c.meT == C) {
             for (int i = 0; i < n; i++) if (i != c.meI && c.myRole.equals(f.claim[i]) && worlds[o + i] == C) x *= eps;
         }

@@ -211,6 +211,9 @@ function mBotScore(b: text, t: text) :: number:
 			if mBotLiar({_b}) is false:
 				set {_w} to mWmScore({_b}, {_t})
 				if {_w} > -9999:
+					# 고수(hard): 근거 없는 고발이 쌓인 흐릿한 의심(sus)에 덜 흔들린다(절반만)
+					if mBotHard({_b}) is true:
+						return (mBotSus({_b}, {_t}) * 0.5) + {_w}
 					# 난이도(mBotNoise): 쉬울수록 판단이 흔들린다
 					return mBotSus({_b}, {_t}) + {_w} + (random number between 0 and mBotNoise({_b}))
 	set {_s} to mBotSus({_b}, {_t}) + mBotFacts({_b}, {_t})
@@ -649,6 +652,9 @@ function mWmFacts() :: text:
 # 봇 b 의 관점 조건: 나는 시민 팀이고 내 진짜(라고 아는) 직업, 내가 아는 사람들
 function mWmCons(b: text) :: text:
 	set {_s} to "me|C;role|%mActRole({_b})%"
+	# 고수(hard) 봇은 추론에서 더 따진다(게임이 계속됨 = 살아 있는 사람 중 마피아·중립이 있음, 의사가 막은 공격의 대상, Brain.hardFactor)
+	if mBotHard({_b}) is true:
+		set {_s} to "%{_s}%;hard|1"
 	loop {-m::players::*}:
 		set {_p} to loop-value
 		if {_p} is not {_b}:
@@ -2014,6 +2020,22 @@ function mBotVotePick(id: text) :: text:
 				if {-m::pubrole::%{_t}%} is not set:
 					subtract 40 from {_s}
 			add mBotScore({_id}, {_t}) to {_s}
+			# 고수(hard): 직업이 겹친 둘(둘 다 살아 있음) 중 하나는 확신(마피아 확률 60%)이 없으면 처형하지 않는다.
+			#   반반으로 진짜 경찰을 잃기보다 다음 날 조사 결과·밤 사망·탐정 보고로 가린다(막판 제외)
+			if mBotHard({_id}) is true:
+				if mWmEnd() is false:
+					if {-mt::claim::%{_t}%} is set:
+						if {-m::pubrole::%{_t}%} is not set:
+							if mBotUniqueRole({-mt::claim::%{_t}%}) is true:
+								set {_cl2} to false
+								loop {-m::players::*}:
+									if loop-value-2 is not {_t}:
+										if {-m::alive::%loop-value-2%} is true:
+											if {-mt::claim::%loop-value-2%} is {-mt::claim::%{_t}%}:
+												set {_cl2} to true
+								if {_cl2} is true:
+									if Brain.pm({_id}, {_t}) < 0.6:
+										subtract 80 from {_s}
 			# 진짜일 가능성이 큰 중요한 직업(경찰 등)을 처형하면 잃는 것이 크다: 지킬 가치(mBotProtect: 직업 가치 × 시민 팀일 확률) × 0.7 을 뺀다.
 			#   경찰 주장이 둘일 때 반반 확률로 진짜 경찰을 처형하던 문제(12인 20판 중 경찰 1일차 처형 6번). 막판에는 승률 계산이 따진다
 			if mWmEnd() is false:
