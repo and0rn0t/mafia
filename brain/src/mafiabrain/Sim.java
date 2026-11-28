@@ -15,6 +15,11 @@ final class Sim {
     static final String[] OPT = {"detective", "soldier", "reporter", "politician", "guardian", "vigilante", "terrorist", "shaman", "thug"};
     static final Set<String> ACTING = new HashSet<>(Arrays.asList("police", "doctor", "detective", "guardian", "shaman", "thug"));
 
+    // 마피아 쪽 판단 값(자동 튜닝 대상, Tune 의 mafia 모드). mtest.sk 의 같은 상수와 맞춘다
+    static final String[] MPN = {"ccThr", "riskW", "frameW", "keepSus", "fpThr", "pileW", "pileEnd", "pfW", "docDodge", "swing", "vouchP"};
+    static final double[] MPD = {0.03, 400, 150, 70, 0.05, 12, 42, 0.6, 60, 1.0, 30};
+    static double[] MP = MPD.clone();
+
     final Random rnd;
     int n = 12;
     String[] id, role, fake, claim, fakeRole;
@@ -252,16 +257,20 @@ final class Sim {
 
     int mafiaPick(int b) {
         String ms = mates(b), al = aliveCsv();
+        // 의사가 지킬 것 같은 사람(공개 관점에서 지킬 가치가 가장 큰 사람)은 피한다
+        int dodge = -1; double dv = -1;
+        for (int t : aliveList()) { if (t == b) continue; double v = roleValue(t) * (1 - pe("", t)); if (v > dv) { dv = v; dodge = t; } }
         double r0 = Brain.risk("", ms);
         int best = -1; double bs = -1e18;
         for (int t : aliveList()) {
             if (t == b || knowsMate(b, t)) continue;
             double s = threatBase(b, t) + rnd.nextDouble() * 8;
             double r1 = Brain.risk("nd|" + id[t], ms);
-            if (r0 >= 0 && r1 >= 0) s -= (r1 - r0) * 400;
+            if (r0 >= 0 && r1 >= 0) s -= (r1 - r0) * MP[1];
             String fr = Brain.frame("nd|" + id[t], ms, al);
-            if (!fr.isEmpty()) s += Double.parseDouble(fr.split("\\|")[0]) * 150;
-            if (wm("", t) >= 60) s -= 70;
+            if (!fr.isEmpty()) s += Double.parseDouble(fr.split("\\|")[0]) * MP[2];
+            if (wm("", t) >= 60) s -= MP[3];
+            if (t == dodge) s -= MP[8];
             if (s > bs) { bs = s; best = t; }
         }
         return best;
@@ -296,7 +305,7 @@ final class Sim {
                             String ms = mates(i);
                             double rc = Brain.risk("cl|" + id[i] + "|police;pol|" + id[i] + "|" + id[p] + "|mafia", ms);
                             double rq = Brain.risk("cl|" + id[i] + "|terrorist", ms);
-                            if (rc <= rq + 0.03) { spec = "police|" + id[p] + "|mafia"; fakeRole[i] = "police"; counterDone = true; }
+                            if (rc <= rq + MP[0]) { spec = "police|" + id[p] + "|mafia"; fakeRole[i] = "police"; counterDone = true; }
                         }
                     }
                 }
@@ -390,7 +399,7 @@ final class Sim {
                     }
                     if (f >= 0) {
                         double ra = Brain.risk("cl|" + id[i] + "|police;pol|" + id[i] + "|" + id[f] + "|mafia", ms);
-                        if (ra >= 0 && ra <= br + 0.05) { t = id[f]; res = "mafia"; fpAcc[i] = true; }
+                        if (ra >= 0 && ra <= br + MP[4]) { t = id[f]; res = "mafia"; fpAcc[i] = true; }
                     }
                 }
             }
@@ -434,7 +443,27 @@ final class Sim {
         // 마피아는 지목당한 팀원을 가끔 감싼다
         for (int b : al) {
             if (type[b] != M) continue;
-            for (int m : al) if (knowsMate(b, m) && vdn[m] > 0 && rnd.nextInt(100) < 30) vouch.add(id[b] + "|" + id[m]);
+            for (int m : al) if (knowsMate(b, m) && vdn[m] > 0 && rnd.nextInt(100) < MP[10]) vouch.add(id[b] + "|" + id[m]);
+        }
+        // 동점 만들기: 마피아 팀원이 처형될 것 같으면(마피아가 아닌 사람들의 표로 1위) 마피아 표를 2위 시민에게 몰아 동점이나 역전을 만든다(동점이면 처형 없음)
+        if (rnd.nextDouble() < MP[9]) {
+            double[] tv = new double[n];
+            int k = 0;
+            for (Map.Entry<Integer, Integer> e : decl.entrySet()) {
+                int b = e.getKey();
+                if (type[b] == M) { k++; continue; }
+                if (b == thugBlock) continue;
+                tv[e.getValue()] += role[b].equals("politician") ? 2 : 1;
+            }
+            int t1 = -1; double v1 = 0;
+            for (int t = 0; t < n; t++) if (tv[t] > v1) { v1 = tv[t]; t1 = t; }
+            if (t1 >= 0 && type[t1] == M && k > 0) {
+                int c = -1; double vc = -1;
+                for (int t : al) if (t != t1 && type[t] != M && tv[t] > vc) { vc = tv[t]; c = t; }
+                if (c >= 0 && vc + k >= v1) {
+                    for (int b : al) if (type[b] == M && b != thugBlock) decl.put(b, c);
+                }
+            }
         }
         // 투표
         double[] votes = new double[n];
@@ -469,9 +498,9 @@ final class Sim {
             if (liar(b)) {
                 if (knowsMate(b, t)) s -= 500;
                 if (pub[t] == C) s -= 200;
-                s += vdn[t] * (end ? 42 : 12);
+                s += vdn[t] * (end ? MP[6] : MP[5]);
                 double pf = wm("", t);
-                if (pf > 0) s += pf * 0.6;
+                if (pf > 0) s += pf * MP[7];
             } else {
                 String k = know[b].get(id[t]);
                 if ("M".equals(k)) s += 500;

@@ -33,7 +33,52 @@ public final class Tune {
         return String.format("손실 %.4f, 의심 1위 적중 %.1f%%, 시민 승 %.1f%%, 마피아 승 %.1f%%", r.loss, r.top * 100, r.town * 100, r.mafia * 100);
     }
 
+    /**
+     * 마피아 모드: Sim 의 마피아 쪽 판단 값(Sim.MP)을 마피아 승률이 오르도록 고친다(추론 가중치는 그대로).
+     *   실행: java -cp MafiaBrain.jar mafiabrain.Tune 200 30 결과파일 mafia
+     */
+    static void mafia(int games, int iters, String out) throws Exception {
+        long seed = 54321;
+        Random rnd = new Random(11);
+        long t0 = System.currentTimeMillis();
+        Res best = eval(games, seed);
+        Res base = best;
+        System.out.println("기본값: " + fmt(best));
+        double[] cur = Sim.MP.clone();
+        for (int it = 1; it <= iters; it++) {
+            double[] trial = cur.clone();
+            int k = 1 + rnd.nextInt(2);
+            StringBuilder ch = new StringBuilder();
+            for (int j = 0; j < k; j++) {
+                int p = rnd.nextInt(trial.length);
+                trial[p] *= Math.exp(rnd.nextGaussian() * 0.4);
+                if (Sim.MPN[p].equals("swing")) trial[p] = Math.min(1, trial[p]);
+                if (Sim.MPN[p].equals("vouchP")) trial[p] = Math.min(100, trial[p]);
+                ch.append(Sim.MPN[p]).append(' ');
+            }
+            Sim.MP = trial;
+            Res r = eval(games, seed);
+            boolean ok = r.mafia > best.mafia;
+            System.out.printf("시도 %d [%s]: %s %s%n", it, ch.toString().trim(), fmt(r), ok ? "← 채택" : "");
+            if (ok) { best = r; cur = trial; } else Sim.MP = cur;
+        }
+        Sim.MP = Sim.MPD.clone();
+        Res chkBase = eval(games, seed + 100000);
+        Sim.MP = cur;
+        Res chk = eval(games, seed + 100000);
+        StringBuilder sb = new StringBuilder();
+        sb.append("# 마피아 판단 값 자동 튜닝(").append(games).append("판 × ").append(iters).append("번 시도)\n");
+        sb.append("# 기본값: ").append(fmt(base)).append("\n# 튜닝값: ").append(fmt(best)).append("\n");
+        sb.append("# 확인(다른 판들) 기본값: ").append(fmt(chkBase)).append("\n# 확인(다른 판들) 튜닝값: ").append(fmt(chk)).append("\n");
+        for (int i = 0; i < cur.length; i++) sb.append(i == 0 ? "" : ",").append(Sim.MPN[i]).append("=").append(cur[i]);
+        sb.append("\n");
+        Files.write(Paths.get(out), sb.toString().getBytes(StandardCharsets.UTF_8));
+        System.out.print(sb);
+        System.out.println("걸린 시간 " + (System.currentTimeMillis() - t0) / 1000 + "초");
+    }
+
     public static void main(String[] a) throws Exception {
+        if (a.length > 3 && a[3].equals("mafia")) { mafia(Integer.parseInt(a[0]), Integer.parseInt(a[1]), a[2]); return; }
         int games = a.length > 0 ? Integer.parseInt(a[0]) : 150;
         int iters = a.length > 1 ? Integer.parseInt(a[1]) : 60;
         String out = a.length > 2 ? a[2] : "brain/tuned.txt";

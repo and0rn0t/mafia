@@ -40,8 +40,8 @@ public final class Brain {
             "vouchC", "vouchM", "vouchS", "accC", "accM", "accS", "pvMM", "pvSM", "prot"};
     static final int EPS = 0, EPS_MAD = 1, LIAR_POL = 2, LIAR_OTHER = 3, LIAR_ACCUSE = 4, ND_M = 5, ND_S = 6, ND_N = 7, LIARFLAG = 8, CX = 9, LATE = 10,
             VOUCH_C = 11, VOUCH_M = 12, VOUCH_S = 13, ACC_C = 14, ACC_M = 15, ACC_S = 16, PV_MM = 17, PV_SM = 18, PROT = 19;
-    // 자동 튜닝(Tune, 100판 × 40번, brain/tuned.txt) 결과. 손으로 정한 처음 값: {0.04, 0.15, 0.10, 0.08, 0.2, 0.08, 0.5, 0.8, 0.02, 110, 0.7, 0.85, 1.6, 1.2, 1.2, 0.6, 0.85, 0.45, 0.75, 0.15}
-    static final double[] DEF = {0.054, 0.128, 0.10, 0.116, 0.2, 0.08, 0.5, 0.574, 0.02, 110, 0.7,
+    // 자동 튜닝(Tune, 100판 × 40번, brain/tuned.txt) 결과. 두 번째 튜닝에서 liarOther·liarAccuse·ndM·ndS·ndN 만 받아들였다(cx·late 는 시뮬레이터에 그 사실이 없어 근거 없이 움직였고, vouchM 6.0 은 시뮬레이터의 감싸기 방식에 지나치게 맞춘 값이라 3.44 유지). 손으로 정한 처음 값: {0.04, 0.15, 0.10, 0.08, 0.2, 0.08, 0.5, 0.8, 0.02, 110, 0.7, 0.85, 1.6, 1.2, 1.2, 0.6, 0.85, 0.45, 0.75, 0.15}
+    static final double[] DEF = {0.054, 0.128, 0.10, 0.110, 0.196, 0.095, 0.444, 0.412, 0.02, 110, 0.7,
             0.85, 3.44, 1.2, 1.2, 0.6, 0.99, 0.49, 0.50, 0.15};
     static double[] W = DEF.clone();
 

@@ -472,6 +472,7 @@ function mBotInit():
 	delete {-mt::vch::*}
 	delete {-mt::acs::*}
 	delete {-mt::stance::*}
+	delete {-mt::dodge::*}
 	loop {-m::players::*}:
 		set {_b} to loop-value
 		if mIsBot({_b}) is true:
@@ -1188,6 +1189,94 @@ function mBotAnswer(b: text, s: text, msg: text) :: text:
 		return "%{_head}%%mBotRef({_t})% 님은 뚜렷한 근거는 없고 지금까지 나온 말로 보면 좀 걸리는 정도예요"
 	return "%{_head}%%mBotStyled({_b}, {_why}, {_inf})%"
 
+# ------------------------------------------------------------------ 마피아 쪽 전술: 동점 만들기, 의사 보호 피하기
+# 동점 만들기(mBotSwing): 표(투표 중이면 실제 표, 토론 중이면 밝힌 결론)가 가장 많이 몰린 사람이 팀원이면,
+#   마피아 팀 표를 2위 시민에게 몰아 동점이나 역전을 만든다(최다 득표자가 여럿이면 처형이 없다, mvote.sk mTally). 그 시민(없으면 "")
+function mBotSwing(b: text) :: text:
+	set {_lead} to ""
+	set {_lv} to 0
+	loop {-m::players::*}:
+		set {_x} to loop-value
+		if {-m::alive::%{_x}%} is true:
+			set {_c} to 0
+			if {-m::votes::%{_x}%} is set:
+				add {-m::votes::%{_x}%} to {_c}
+			if {-mt::vdn::%{_x}%} is set:
+				# 밝힌 결론은 곧 실제 표가 되므로 둘 중 큰 쪽(겹쳐 세지 않게)
+				if {-mt::vdn::%{_x}%} > {_c}:
+					set {_c} to {-mt::vdn::%{_x}%}
+			set {_cnt::%{_x}%} to {_c}
+			if {_c} > {_lv}:
+				set {_lv} to {_c}
+				set {_lead} to {_x}
+	if {_lead} is "":
+		return ""
+	if {_lead} is not {_b}:
+		if mBotK({_b}, {_lead}) is not "mafia":
+			return ""
+	# 팀원(나 포함) 수 = 옮길 수 있는 표
+	set {_k} to 0
+	loop {-m::players::*}:
+		if {-m::alive::%loop-value%} is true:
+			if loop-value is {_b}:
+				add 1 to {_k}
+			else if mBotK({_b}, loop-value) is "mafia":
+				add 1 to {_k}
+	set {_best} to ""
+	set {_bv} to -1
+	loop {-m::players::*}:
+		set {_x} to loop-value
+		if {-m::alive::%{_x}%} is true:
+			if {_x} is not {_lead}:
+				if {_x} is not {_b}:
+					if mBotK({_b}, {_x}) is not "mafia":
+						if {-m::pubrole::%{_x}%} is not set:
+							if {_cnt::%{_x}%} > {_bv}:
+								set {_bv} to {_cnt::%{_x}%}
+								set {_best} to {_x}
+	if {_best} is "":
+		return ""
+	if {_bv} + {_k} < {_lv}:
+		return ""
+	return {_best}
+
+# 의사가 오늘 밤 지킬 것 같은 사람(공개 관점에서 지킬 가치가 가장 큰 사람: 직업 가치 × 시민 팀일 확률). 밤마다 한 번 계산해 둔다
+function mBotDocGuess() :: text:
+	if {-mt::wmok} is not set:
+		return ""
+	if {-mt::dodge::%{-m::day}%} is set:
+		return {-mt::dodge::%{-m::day}%}
+	set {_best} to ""
+	set {_bv} to -1
+	loop {-m::players::*}:
+		set {_x} to loop-value
+		if {-m::alive::%{_x}%} is true:
+			set {_c} to ""
+			if {-m::pubrole::%{_x}%} is set:
+				set {_c} to {-m::pubrole::%{_x}%}
+			else if {-mt::claim::%{_x}%} is set:
+				set {_c} to {-mt::claim::%{_x}%}
+			set {_v} to 20
+			if {_c} is "police":
+				set {_v} to 110
+			else if {_c} is "detective":
+				set {_v} to 90
+			else if {_c} is "doctor":
+				set {_v} to 75
+			else if {_c} is "guardian":
+				set {_v} to 55
+			else if {_c} is "shaman" or "reporter":
+				set {_v} to 45
+			else if {_c} is "":
+				set {_v} to 25
+			set {_pe} to Brain.pm("", {_x}) + Brain.ps("", {_x}) + Brain.pn("", {_x})
+			set {_v} to {_v} * (1 - {_pe})
+			if {_v} > {_bv}:
+				set {_bv} to {_v}
+				set {_best} to {_x}
+	set {-mt::dodge::%{-m::day}%} to {_best}
+	return {_best}
+
 # 거짓말하는 쪽(마피아 팀·중립 살해자·보조)이 본 t 의 위협 점수. 밤에 죽이거나 막을 사람, 낮에 몰 사람을 고를 때 쓴다(고수의 우선순위):
 #   1) 경찰(주장 하나뿐이거나 공개) > 탐정 > 의사·수호자 > 주술사·기자 > 자경단 순으로 위험하다. 팀원을 마피아로 지목한 경찰은 더 위험하다.
 #   2) 군인을 주장한 사람은 마피아 공격을 한 번 버텨 밤 하나를 버리게 되니 피한다(암살자는 군인을 무시하므로 상관없다).
@@ -1254,6 +1343,9 @@ function mBotThreat(b: text, t: text) :: number:
 				set {_looked} to true
 				# 누명: 이 사람이 죽으면 시민 쪽 의심이 (팀원이 아닌) 누군가에게 쏠리면 더 좋다
 				add mBotFrameGain({_b}, {_t}) * 150 to {_s}
+				# 의사가 지킬 것 같은 사람은 피한다(공격이 막히면 밤 하나를 버린다)
+				if {_t} is mBotDocGuess():
+					subtract 60 from {_s}
 	# 3') 팀원·나와 같은 직업을 주장해 맞서는 상대(미리 따져 보지 못했을 때의 어림 규칙)
 	if {_looked} is false:
 		if {-m::pubrole::%{_t}%} is set:
@@ -1427,6 +1519,11 @@ function mBotVotePick(id: text) :: text:
 		return ""
 	if {-m::role::%{_id}%} is "jester":
 		return random element of {_c::*}
+	# 마피아 쪽: 팀원이 처형될 것 같으면 2위 시민에게 표를 몰아 동점이나 역전을 만든다(mBotSwing)
+	set {_swing} to ""
+	if mBotLiar({_id}) is true:
+		if mActRole({_id}) is "mafia":
+			set {_swing} to mBotSwing({_id})
 	set {_best} to ""
 	set {_bs} to -9999
 	loop {_c::*}:
@@ -1435,6 +1532,9 @@ function mBotVotePick(id: text) :: text:
 		# 오늘 이미 공개적으로 의심한 사람: 확률이 조금 흔들렸다고 말을 바꾸지 않는다(사람이 보기에 오락가락하지 않게)
 		if {-mt::stance::%{_id}%} is "%{-m::day}%|%{_t}%":
 			add 40 to {_s}
+		if {_swing} is not "":
+			if {_t} is {_swing}:
+				add 300 to {_s}
 		set {_v} to 0
 		if {-m::votes::%{_t}%} is set:
 			add {-m::votes::%{_t}%} to {_v}
@@ -1508,6 +1608,12 @@ function mTestVote(id: text):
 		if {-m::alive::%{_d}%} is true:
 			if {_d} is not {_id}:
 				set {_best} to {_d}
+	# 마피아: 투표 중에 팀원이 처형될 것 같으면 밝힌 결론보다 동점 만들기가 먼저다(mBotSwing)
+	if mBotLiar({_id}) is true:
+		if mActRole({_id}) is "mafia":
+			set {_sw} to mBotSwing({_id})
+			if {_sw} is not "":
+				set {_best} to {_sw}
 	if {_best} is "":
 		if chance of 8%:
 			stop
