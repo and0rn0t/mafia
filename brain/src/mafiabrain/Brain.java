@@ -35,6 +35,29 @@ public final class Brain {
             "police", "doctor", "detective", "thug", "guardian", "shaman", "reporter", "vigilante"));
     static final int CAP = 40000;
 
+    // ---- 가중치(자동 튜닝 대상, brain/src/mafiabrain/Tune.java). 이름 순서는 NAMES 와 같다
+    static final String[] NAMES = {"eps", "epsMad", "liarPol", "liarOther", "liarAccuse", "ndM", "ndS", "ndN", "liarFlag", "cx", "late",
+            "vouchC", "vouchM", "vouchS", "accC", "accM", "accS", "pvMM", "pvSM", "prot"};
+    static final int EPS = 0, EPS_MAD = 1, LIAR_POL = 2, LIAR_OTHER = 3, LIAR_ACCUSE = 4, ND_M = 5, ND_S = 6, ND_N = 7, LIARFLAG = 8, CX = 9, LATE = 10,
+            VOUCH_C = 11, VOUCH_M = 12, VOUCH_S = 13, ACC_C = 14, ACC_M = 15, ACC_S = 16, PV_MM = 17, PV_SM = 18, PROT = 19;
+    // 자동 튜닝(Tune, 100판 × 40번, brain/tuned.txt) 결과. 손으로 정한 처음 값: {0.04, 0.15, 0.10, 0.08, 0.2, 0.08, 0.5, 0.8, 0.02, 110, 0.7, 0.85, 1.6, 1.2, 1.2, 0.6, 0.85, 0.45, 0.75, 0.15}
+    static final double[] DEF = {0.054, 0.128, 0.10, 0.116, 0.2, 0.08, 0.5, 0.574, 0.02, 110, 0.7,
+            0.85, 3.44, 1.2, 1.2, 0.6, 0.99, 0.49, 0.50, 0.15};
+    static double[] W = DEF.clone();
+
+    /** 가중치 하나 바꾸기(튜닝용). 이름이 없으면 false */
+    public static synchronized boolean setParam(String name, double v) {
+        for (int i = 0; i < NAMES.length; i++) if (NAMES[i].equals(name)) { W[i] = v; return true; }
+        return false;
+    }
+
+    /** 지금 가중치 "이름=값,…" */
+    public static synchronized String params() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < NAMES.length; i++) sb.append(i == 0 ? "" : ",").append(NAMES[i]).append("=").append(W[i]);
+        return sb.toString();
+    }
+
     /** 밤 보고 하나 */
     static final class Rep {
         int who, day, tgt = -1, y = -1; String role, res;
@@ -243,22 +266,22 @@ public final class Brain {
     // ---- 가중치
     static double[] weigh(Facts f) {
         int n = f.ids.size();
-        double eps = f.mad ? 0.15 : 0.04;
+        double eps = f.mad ? W[EPS_MAD] : W[EPS];
         double[] w = new double[count];
         Map<String, List<Integer>> byRole = new HashMap<>();
         for (int i = 0; i < n; i++) if (f.claim[i] != null && UNIQUE.contains(f.claim[i])) byRole.computeIfAbsent(f.claim[i], k -> new ArrayList<>()).add(i);
         double[] cw = new double[n];
         for (int i = 0; i < n; i++) {
             double x = 1;
-            if (f.liar[i]) x *= 0.02;
-            if (f.late[i]) x *= 0.7;
-            if (f.cx[i] > 0) x *= Math.max(0.03, Math.exp(-f.cx[i] / 110.0));
+            if (f.liar[i]) x *= W[LIARFLAG];
+            if (f.late[i]) x *= W[LATE];
+            if (f.cx[i] > 0) x *= Math.max(0.03, Math.exp(-f.cx[i] / W[CX]));
             cw[i] = x;
         }
         int cTot = Math.max(1, n - f.m - f.s - f.nn);
         double lc = 1.0 / cTot;
         double[] ll = new double[n];
-        for (int i = 0; i < n; i++) ll[i] = f.claim[i] == null ? 1 : ("police".equals(f.claim[i]) || "shaman".equals(f.claim[i]) ? 0.10 : 0.08);
+        for (int i = 0; i < n; i++) ll[i] = f.claim[i] == null ? 1 : ("police".equals(f.claim[i]) || "shaman".equals(f.claim[i]) ? W[LIAR_POL] : W[LIAR_OTHER]);
 
         // 탐정 보고: (탐정, 대상) 쌍마다 "탐정이 C 이고 대상도 C 면 말이 안 맞는가"를 미리 계산
         List<int[]> detBad = new ArrayList<>(); // {탐정, 대상}
@@ -296,7 +319,7 @@ public final class Brain {
                     if (f.claim[i] == null || "police".equals(f.claim[i])) polOk = true;
                     if (f.claim[i] == null || "doctor".equals(f.claim[i])) docOk = true;
                 } else if (f.nd[i]) {
-                    x *= t == M ? 0.08 : (t == S ? 0.5 : 0.8);
+                    x *= t == M ? W[ND_M] : (t == S ? W[ND_S] : W[ND_N]);
                 }
                 if (f.claim[i] != null) x *= t == C ? lc : ll[i];
             }
@@ -314,28 +337,28 @@ public final class Brain {
                     boolean isM = worlds[o + p[1]] == M;
                     if ((p[2] == 1) != isM) x *= eps;
                 } else {
-                    x *= p[2] == 1 ? 0.2 : 0.8;
+                    x *= p[2] == 1 ? W[LIAR_ACCUSE] : 1 - W[LIAR_ACCUSE];
                 }
             }
             for (int[] d : detBad) if (worlds[o + d[0]] == C && worlds[o + d[1]] == C) x *= eps;
-            for (int[] d : protBad) if (worlds[o + d[0]] == C) x *= 0.15;
+            for (int[] d : protBad) if (worlds[o + d[0]] == C) x *= W[PROT];
             // 감싸기·지목은 "둘을 묶는" 증거다: 마피아를 감싼 사람은 마피아 팀일 가능성이 크고(시민 팀은 마피아를 덜 감싼다),
             //   마피아 팀은 팀원(마피아)을 잘 지목하지 않는다. 감싸기만으로 감싸진 사람이 깨끗해 보이지 않게 양쪽 무게를 맞춘다
             //   (마피아가 팀원을 "보고가 더 말이 돼요" 라고 감싸 진짜 경찰이 처형된 판이 있었다)
             for (int[] v : f.vouch) {
                 if (worlds[o + v[1]] != M) continue;
                 int a = worlds[o + v[0]];
-                x *= a == C ? 0.85 : (a == M ? 1.6 : 1.2);
+                x *= a == C ? W[VOUCH_C] : (a == M ? W[VOUCH_M] : W[VOUCH_S]);
             }
             for (int[] v : f.acc) {
                 if (worlds[o + v[1]] != M) continue;
                 int a = worlds[o + v[0]];
-                x *= a == C ? 1.2 : (a == M ? 0.6 : 0.85);
+                x *= a == C ? W[ACC_C] : (a == M ? W[ACC_M] : W[ACC_S]);
             }
             for (int[] v : f.pv) {
                 int a = worlds[o + v[0]], b = worlds[o + v[1]];
-                if (b == M && a == M) x *= 0.45;
-                else if (b == M && a == S) x *= 0.75;
+                if (b == M && a == M) x *= W[PV_MM];
+                else if (b == M && a == S) x *= W[PV_SM];
             }
             w[k] = x;
         }
@@ -362,7 +385,7 @@ public final class Brain {
     /** 관점 c 에서의 확률 [종류][참가자]. 맞는 세계가 없으면 null */
     static double[][] compute(Facts f, double[] w, Cons c) {
         int n = f.ids.size();
-        double eps = f.mad ? 0.15 : 0.04;
+        double eps = f.mad ? W[EPS_MAD] : W[EPS];
         double[][] r = new double[3][n];
         double tot = 0;
         for (int q = 0; q < count; q++) {
@@ -640,7 +663,7 @@ public final class Brain {
         for (int i = 0; i < n; i++) egPm[i] = (c.meI == i) ? -1 : r[M][i];
         egT = new byte[n];
         double tot = 0, win = 0;
-        double eps = base.mad ? 0.15 : 0.04;
+        double eps = base.mad ? W[EPS_MAD] : W[EPS];
         for (int q = 0; q < count; q++) {
             double w = viewWeight(c, q, eps);
             if (w <= 0) continue;
