@@ -471,6 +471,7 @@ function mBotInit():
 	delete {-mt::late::*}
 	delete {-mt::vch::*}
 	delete {-mt::acs::*}
+	delete {-mt::stance::*}
 	loop {-m::players::*}:
 		set {_b} to loop-value
 		if mIsBot({_b}) is true:
@@ -763,7 +764,7 @@ function mWmRisk(extra: text, mates: text) :: number:
 # 추론 근거를 사람 말로: 확률을 가장 많이 올린 공개 사실(Brain.explain, 사실을 하나씩 빼 보고 확률이 얼마나 떨어지는지로 고른다)을 문장으로 바꾼다.
 #   b = 말하는 봇(그 봇의 관점), "" 이면 공개 관점(거짓말하는 쪽이 시민처럼 몰 때). 근거가 없으면 ""
 #   {-mt::whykey}(같은 근거 되풀이 막기) {-mt::whyinf}(결론 한 줄)도 정한다. 사실이 바뀔 때까지 결과를 기억한다({-mt::wmx::봇::대상})
-function mWmWhy(b: text, t: text) :: text:
+function mWmWhy(b: text, t: text, avoid: text = "") :: text:
 	if {-mt::wmok} is not set:
 		return ""
 	if {-mt::wmx::%{_b}%::%{_t}%} is set:
@@ -788,14 +789,28 @@ function mWmWhy(b: text, t: text) :: text:
 							set {_top} to false
 	set {_items::*} to split {_x} at "##"
 	loop {_items::*}:
-		set {_s} to mWmSay(loop-value, {_t})
-		if {_s} is not "":
-			set {-mt::whykey} to "%{_t}%|wm|%loop-value%"
-			if {_top} is true:
-				set {-mt::whyinf} to "따져 보면 %mBotRefS({_t})% 님이 제일 유력해요"
-			else:
-				set {-mt::whyinf} to "그래서 %mBotRefS({_t})% 님이 좀 의심돼요"
-			return {_s}
+		# avoid(반박하는 봇 자신)가 나오는 사실은 근거로 쓰지 않는다("오히려 나랑 너 둘 다 경찰" 같은 말이 되지 않게)
+		set {_skip} to false
+		if {_avoid} is not "":
+			if loop-value contains {_avoid}:
+				set {_skip} to true
+			else if {_t} is not {_avoid}:
+				if {-mt::claim::%{_avoid}%} is set:
+					if loop-value starts with "cl|":
+						if loop-value ends with "|%{-mt::claim::%{_avoid}%}%":
+							set {_skip} to true
+		if {_skip} is false:
+			set {_s} to mWmSay(loop-value, {_t})
+			if {_s} is not "":
+				set {-mt::whykey} to "%{_t}%|wm|%loop-value%"
+				if {_top} is true:
+					set {-mt::whyinf} to "따져 보면 %mBotRefS({_t})% 님이 제일 유력해요"
+				else:
+					set {-mt::whyinf} to "그래서 %mBotRefS({_t})% 님이 좀 의심돼요"
+				# 둘 다 살아 있는 직업 겹침은 그 자체로는 둘 중 누구인지 말해 주지 않는다: "둘 중엔" 으로 말한다
+				if {_s} contains " 둘 다 ":
+					set {-mt::whyinf} to "둘 중엔 %mBotRefS({_t})% 님 쪽이 더 걸려요"
+				return {_s}
 	return ""
 
 # 사실 항목 하나 → t 를 의심하는 근거 문장(못 만들면 "")
@@ -1417,6 +1432,9 @@ function mBotVotePick(id: text) :: text:
 	loop {_c::*}:
 		set {_t} to loop-value
 		set {_s} to random number between 0 and 10
+		# 오늘 이미 공개적으로 의심한 사람: 확률이 조금 흔들렸다고 말을 바꾸지 않는다(사람이 보기에 오락가락하지 않게)
+		if {-mt::stance::%{_id}%} is "%{-m::day}%|%{_t}%":
+			add 40 to {_s}
 		set {_v} to 0
 		if {-m::votes::%{_t}%} is set:
 			add {-m::votes::%{_t}%} to {_v}
@@ -1464,6 +1482,12 @@ function mBotVotePick(id: text) :: text:
 				if {-m::pubrole::%{_t}%} is not set:
 					subtract 40 from {_s}
 			add mBotScore({_id}, {_t}) to {_s}
+			# 진짜일 가능성이 큰 중요한 직업(경찰 등)을 처형하면 잃는 것이 크다: 지킬 가치(mBotProtect: 직업 가치 × 시민 팀일 확률) × 0.7 을 뺀다.
+			#   경찰 주장이 둘일 때 반반 확률로 진짜 경찰을 처형하던 문제(12인 20판 중 경찰 1일차 처형 6번). 막판에는 승률 계산이 따진다
+			if mWmEnd() is false:
+				set {_kv} to mBotProtect({_id}, {_t})
+				if {_kv} > 0:
+					subtract {_kv} * 0.7 from {_s}
 			# 막판(생존자 6명 이하): 이 사람을 처형하면 이길 확률을 끝까지 계산해 가장 높은 사람(mWmEndWin)
 			if mWmEnd() is true:
 				set {_eg} to mWmEndWin({_id}, {_t})
@@ -1559,6 +1583,10 @@ function mBotFxRun(b: text, fx: text):
 		set {_t} to ""
 		if {_f::3} is set:
 			set {_t} to {_f::3}
+		# 오늘 공개적으로 의심한 사람(말을 쉽게 바꾸지 않게, mBotVotePick 이 조금 더 쳐 준다)
+		if {_f::2} is "accuse" or "accuse_why" or "agree" or "agree_why" or "vote" or "vote_why" or "mafia_push" or "mafia_push2":
+			if {_t} is not "":
+				set {-mt::stance::%{_b}%} to "%{-m::day}%|%{_t}%"
 		# 투표했다고 말했으면 그 사람의 투표는 모두가 안다
 		if {_f::2} is "vote" or "vote_why":
 			if {_t} is not "":
@@ -1569,6 +1597,7 @@ function mBotFxRun(b: text, fx: text):
 	if {_f::1} is "decl":
 		set {_t} to {_f::2}
 		# 찍겠다고 밝힌 사람(봇은 밝힌 대로 찍는다)
+		set {-mt::stance::%{_b}%} to "%{-m::day}%|%{_t}%"
 		set {-mt::pv::%{_b}%} to {_t}
 		set {-mt::pvh::%{-m::day}%::%{_b}%} to {_t}
 		set {_n} to 0
@@ -2741,7 +2770,7 @@ function mBotTalk(b: text):
 			set {_rk} to ""
 			if mBotLiar({_b}) is false:
 				set {_rk} to {_b}
-			set {_rw} to mWmWhy({_rk}, {_s})
+			set {_rw} to mWmWhy({_rk}, {_s}, {_b})
 			if {_rw} is not "":
 				mBotSpeak({_b}, "defend_why", {_s}, "", {_rw})
 				stop
@@ -2856,6 +2885,11 @@ function mBotTalk(b: text):
 		if loop-value is not {_b}:
 			if {-m::alive::%loop-value%} is true:
 				set {_sc} to mBotScore({_b}, loop-value)
+				# 투표 고르기와 같은 기준: 진짜일 가능성이 큰 중요한 직업은 덜 몬다(mBotVotePick)
+				if mWmEnd() is false:
+					set {_kv} to mBotProtect({_b}, loop-value)
+					if {_kv} > 0:
+						subtract {_kv} * 0.7 from {_sc}
 				if {_sc} > {_bs}:
 					set {_bs} to {_sc}
 					set {_best} to loop-value

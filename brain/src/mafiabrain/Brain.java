@@ -319,12 +319,18 @@ public final class Brain {
             }
             for (int[] d : detBad) if (worlds[o + d[0]] == C && worlds[o + d[1]] == C) x *= eps;
             for (int[] d : protBad) if (worlds[o + d[0]] == C) x *= 0.15;
-            // 감싸기·지목: 시민 팀은 마피아를 덜 감싸고, 마피아 팀은 팀원(마피아)을 잘 지목하지 않는다
-            for (int[] v : f.vouch) if (worlds[o + v[1]] == M && worlds[o + v[0]] == C) x *= 0.6;
+            // 감싸기·지목은 "둘을 묶는" 증거다: 마피아를 감싼 사람은 마피아 팀일 가능성이 크고(시민 팀은 마피아를 덜 감싼다),
+            //   마피아 팀은 팀원(마피아)을 잘 지목하지 않는다. 감싸기만으로 감싸진 사람이 깨끗해 보이지 않게 양쪽 무게를 맞춘다
+            //   (마피아가 팀원을 "보고가 더 말이 돼요" 라고 감싸 진짜 경찰이 처형된 판이 있었다)
+            for (int[] v : f.vouch) {
+                if (worlds[o + v[1]] != M) continue;
+                int a = worlds[o + v[0]];
+                x *= a == C ? 0.85 : (a == M ? 1.6 : 1.2);
+            }
             for (int[] v : f.acc) {
                 if (worlds[o + v[1]] != M) continue;
                 int a = worlds[o + v[0]];
-                if (a == M) x *= 0.5; else if (a == S) x *= 0.8;
+                x *= a == C ? 1.2 : (a == M ? 0.6 : 0.85);
             }
             for (int[] v : f.pv) {
                 int a = worlds[o + v[0]], b = worlds[o + v[1]];
