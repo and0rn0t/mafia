@@ -2275,6 +2275,12 @@ function mBotRepMake(b: text) :: text:
 		set {_res} to "-"
 	else:
 		set {_t} to "-"
+	# 한 번 쓰는 능력(기자·자경단)을 이미 썼으면 "아직 아껴 둠" 이 아니라 "이미 씀" 으로 말한다
+	if {_r} is "reporter" or "vigilante":
+		if {_t} is "-":
+			if {_mad} is false:
+				if {-m::used::%{_b}%} is true:
+					set {_res} to "used"
 	return "%{_r}%|%{_t}%|%{_res}%"
 
 # 보고 문장(색 있는 글). s = 말하는 사람
@@ -2317,8 +2323,21 @@ function mBotRepText(s: text, spec: text) :: text:
 		if {_res} is "ign":
 			return "%{_head}% %{_tr}% 님이 어젯밤 대상 없이 능력을 썼어요"
 		return "%{_head}% %{_tr}% 님은 어젯밤 아무에게도 능력을 안 썼어요"
+	# 한 번 쓰는 능력: 이미 썼으면(이번 보고의 결과가 "used" 거나, 앞선 보고에서 대상을 밝혔으면) "이미 썼어요"
+	set {_usedb} to false
+	if {_res} is "used":
+		set {_usedb} to true
+	if {_r} is "reporter" or "vigilante":
+		if {_t} is "-":
+			loop {-mt::rep::%{_s}%::*}:
+				set {_pf::*} to split loop-value at "|"
+				if {_pf::1} is {_r}:
+					if {_pf::2} is not "-":
+						set {_usedb} to true
 	if {_r} is "reporter":
 		if {_t} is "-":
+			if {_usedb} is true:
+				return "%{_head}% 특종은 이미 썼어요"
 			return "%{_head}% 특종은 아직 아껴 두고 있어요"
 		return "%{_head}% 어젯밤 %{_tr}% 님 특종을 냈어요"
 	if {_r} is "thug":
@@ -2331,6 +2350,8 @@ function mBotRepText(s: text, spec: text) :: text:
 		return "%{_head}% 어젯밤 %{_tr}% 님에게 주술을 걸었어요"
 	if {_r} is "vigilante":
 		if {_t} is "-":
+			if {_usedb} is true:
+				return "%{_head}% 처단은 이미 썼어요"
 			return "%{_head}% 처단은 아직 안 썼어요"
 		if {_res} is "kill":
 			return "%{_head}% 어젯밤 %{_tr}% 님을 처단했어요"
