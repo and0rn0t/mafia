@@ -468,6 +468,7 @@ function mBotInit():
 	delete {-mt::wmmeas}
 	delete {-mt::cctgt}
 	delete {-mt::style::*}
+	delete {-mt::reg::*}
 	delete {-mt::loud::*}
 	delete {-mt::framet::*}
 	delete {-mt::fpacc::*}
@@ -480,6 +481,7 @@ function mBotInit():
 		set {_b} to loop-value
 		if mIsBot({_b}) is true:
 			mBotStyleInit({_b})
+			mBotRegInit({_b})
 			loop {-m::players::*}:
 				set {_t} to loop-value-2
 				if {_t} is not {_b}:
@@ -1310,6 +1312,113 @@ function mBotSelfRef(b: text, s: text) :: text:
 		replace all "%{_r}% 님도" in {_x} with "저도"
 		replace all "%{_r}% 님" in {_x} with "저"
 	return {_x}
+
+# ------------------------------------------------------------------ 사람 같은 말투(사람끼리 한 판 로그, 2026-11-27 를 보고 맞춤)
+# 사람은 짧게 끊어 치고("3번임", "4번ㄱ"), 반말·줄임말을 섞고("내가 의사임", "ㄹㅇ"), 번호만 부르고("3번"), 직업은 필요할 때만 밝힌다.
+# 봇마다 말투 하나({-mt::reg::봇}): polite(해요체, "3번 님") / casual(반말 "~임/~함", "3번") / terse(casual 에 더해 한두 줄로만)
+function mBotRegInit(b: text):
+	set {_l::*} to "polite", "polite", "casual", "casual", "terse"
+	set {-mt::reg::%{_b}%} to random element of {_l::*}
+
+function mBotReg(b: text) :: text:
+	if {-mt::reg::%{_b}%} is set:
+		return {-mt::reg::%{_b}%}
+	return "polite"
+
+# 한 줄을 그 봇의 말투로(mBotSayNow 가 모든 말에 쓴다. 말의 뜻은 이미 의도로 반영했으니 글만 바꾼다)
+function mBotCasual(b: text, msg: text) :: text:
+	set {_rg} to mBotReg({_b})
+	set {_x} to {_msg}
+	if {_rg} is "polite":
+		return {_x}
+	# 번호 뒤 "님" 빼기: "3번 님이" → "3번이", "3번 님" → "3번"
+	set {_x} to {_x}.replaceAll("번(&r)? 님이랑", "번$1이랑")
+	set {_x} to {_x}.replaceAll("번(&r)? 님(이|은|을|도|에게|한테)", "번$1$2")
+	set {_x} to {_x}.replaceAll("번(&r)? 님", "번$1")
+	# 1인칭
+	set {_x} to {_x}.replaceAll("(^| )제가 ", "$1내가 ")
+	set {_x} to {_x}.replaceAll("(^| )저는 ", "$1나는 ")
+	set {_x} to {_x}.replaceAll("(^| )저도 ", "$1나도 ")
+	set {_x} to {_x}.replaceAll("(^| )저를 ", "$1나를 ")
+	set {_x} to {_x}.replaceAll("(^| )저랑 ", "$1나랑 ")
+	set {_x} to {_x}.replaceAll("(^| )저 ", "$1나 ")
+	set {_x} to {_x}.replaceAll("저예요", "나임")
+	# 끝말(해요체 → 반말 명사형). 긴 것부터
+	set {_x} to {_x}.replaceAll("아니에요", "아님")
+	set {_x} to {_x}.replaceAll("(이에요|예요)", "임")
+	set {_x} to {_x}.replaceAll("주세요", "줘")
+	set {_x} to {_x}.replaceAll("할게요|할께요", "함")
+	set {_x} to {_x}.replaceAll("찍을게요|찍을래요", "찍음")
+	set {_x} to {_x}.replaceAll("갈게요", "감")
+	set {_x} to {_x}.replaceAll("같아요", "같음")
+	set {_x} to {_x}.replaceAll("있어요", "있음")
+	set {_x} to {_x}.replaceAll("없어요", "없음")
+	set {_x} to {_x}.replaceAll("했어요", "했음")
+	set {_x} to {_x}.replaceAll("됐어요", "됨")
+	set {_x} to {_x}.replaceAll("돼요", "됨")
+	set {_x} to {_x}.replaceAll("썼어요", "씀")
+	set {_x} to {_x}.replaceAll("나왔어요", "나옴")
+	set {_x} to {_x}.replaceAll("살렸어요", "살림")
+	set {_x} to {_x}.replaceAll("지켰어요", "지킴")
+	set {_x} to {_x}.replaceAll("막았어요", "막음")
+	set {_x} to {_x}.replaceAll("냈어요", "냄")
+	set {_x} to {_x}.replaceAll("걸었어요", "걸었음")
+	set {_x} to {_x}.replaceAll("죽었어요", "죽었음")
+	set {_x} to {_x}.replaceAll("몰았어요", "몰았음")
+	set {_x} to {_x}.replaceAll("밝혔어요", "밝혔음")
+	set {_x} to {_x}.replaceAll("감쌌어요", "감쌌음")
+	set {_x} to {_x}.replaceAll("말해요", "말함")
+	set {_x} to {_x}.replaceAll("봐요", "봐")
+	set {_x} to {_x}.replaceAll("맞아요", "ㅇㅇ 맞음")
+	set {_x} to {_x}.replaceAll("래요", "래")
+	set {_x} to {_x}.replaceAll("대요", "대")
+	set {_x} to {_x}.replaceAll("([가-힣])해요", "$1함")
+	set {_x} to {_x}.replaceAll("걸려요", "걸림")
+	set {_x} to {_x}.replaceAll("높아요", "높음")
+	set {_x} to {_x}.replaceAll("나아요", "나음")
+	set {_x} to {_x}.replaceAll("몰라요", "모름")
+	set {_x} to {_x}.replaceAll("거예요", "거임")
+	set {_x} to {_x}.replaceAll("잖아요", "잖아")
+	set {_x} to {_x}.replaceAll("네요", "네")
+	set {_x} to {_x}.replaceAll("데요", "데")
+	set {_x} to {_x}.replaceAll("요\?", "?")
+	# 남은 "~요." 는 마침표만 빼고 그대로(어색한 변환보다 낫다), 마침표는 사람처럼 뺀다
+	set {_x} to {_x}.replaceAll("\.(\s|$)", "$1")
+	set {_x} to {_x}.trim()
+	return {_x}
+
+# 짧게 치는 봇(terse): 여러 줄 말은 첫 줄과 마지막 줄만(근거 한 줄 + 결론)
+function mBotTerse(b: text, msg: text) :: text:
+	if mBotReg({_b}) is not "terse":
+		return {_msg}
+	set {_p::*} to split {_msg} at "^"
+	if size of {_p::*} <= 2:
+		return {_msg}
+	return "%{_p::1}%^%{_p::%size of {_p::*}%}%"
+
+# 아침에 보고(직업 밝히기)를 할지: 사람은 모두가 번호 순으로 보고하지 않는다. 할 말이 있는 사람(조사 결과, 살림, 특종, 처단)은 하고,
+#   나머지는 가끔만(밝히지 않은 사람은 지목당하면 해명하며 밝힌다). 거짓말하는 쪽은 숨기려고 조금 더 자주(가짜 직업을 미리 깔아 둔다)
+function mBotWillReport(b: text) :: boolean:
+	set {_r} to mActRole({_b})
+	if mBotLiar({_b}) is true:
+		if {-mt::claim::%{_b}%} is set:
+			if chance of 60%:
+				return true
+			return false
+		if chance of 50%:
+			return true
+		return false
+	if {-m::act::%{_b}%} is set:
+		if {_r} is "police" or "detective" or "doctor" or "reporter" or "vigilante":
+			return true
+	# 이미 직업을 밝힌 사람은 밝힌 대로 이어서 말하는 일이 많다
+	if {-mt::claim::%{_b}%} is set:
+		if chance of 60%:
+			return true
+		return false
+	if chance of 35%:
+		return true
+	return false
 
 # 거짓말하는 쪽(마피아 팀·중립 살해자·보조)이 본 t 의 위협 점수. 밤에 죽이거나 막을 사람, 낮에 몰 사람을 고를 때 쓴다(고수의 우선순위):
 #   1) 경찰(주장 하나뿐이거나 공개) > 탐정 > 의사·수호자 > 주술사·기자 > 자경단 순으로 위험하다. 팀원을 마피아로 지목한 경찰은 더 위험하다.
@@ -2647,7 +2756,8 @@ function mBotLine(kind: text) :: text:
 # 문장에 대상·직업을 넣는다
 # 사람 부르는 말: 처음은 "3번 Alex"(번호와 이름), 같은 말 안에서 다시 부르면 "3번"
 function mBotRef(t: text) :: text:
-	return "&6%mNum({_t})%번 &f%mNameOf({_t})%&r"
+	# 사람은 번호만 부른다("3번"). 예전에는 처음 부를 때 "3번 Alex" 처럼 이름까지 붙였다(채팅 이름표에 이미 번호와 이름이 있다)
+	return "&6%mNum({_t})%번&r"
 
 function mBotRefS(t: text) :: text:
 	return "&6%mNum({_t})%번&r"
@@ -2728,6 +2838,8 @@ function mBotTypeWait(b: text, msg: text) :: number:
 # "^" 로 나눈 말은 사람이 끊어 치듯 한 줄씩 차례로 친다(줄마다 타자 시간)
 # fx = 마지막 줄이 채팅에 나온 순간 반영할 효과(mBotFxRun)
 function mBotSay(b: text, msg: text, fx: text = ""):
+	# 짧게 치는 봇은 여러 줄 말을 근거 한 줄 + 결론으로 줄인다
+	set {_msg} to mBotTerse({_b}, {_msg})
 	# 차례를 너무 오래(20초 넘게) 기다려야 하는 지목·반박 같은 말은 버린다(나올 때쯤이면 흐름이 지나 있다). 아침 보고·투표 결론·사람에게 하는 대답은 버리지 않는다
 	if {_fx} starts with "ie|":
 		if {-mt::gfree} is set:
@@ -2793,6 +2905,8 @@ function mBotSayNow(b: text, msg: text):
 		stop
 	# 자기 자신을 남 부르듯 하지 않게("5번 Leo 님" → "저")
 	set {_msg} to mBotSelfRef({_b}, {_msg})
+	# 그 봇의 말투로(반말·번호만 부르기 등, mBotCasual)
+	set {_msg} to mBotCasual({_b}, {_msg})
 	# 같은 날 같은 말을 되풀이하지 않는다
 	if {-mt::saidtxt::%{_b}%::*} contains {_msg}:
 		stop
@@ -3219,7 +3333,7 @@ function mBotStatic() :: text:
 	set {_c} to "%{_c}% 규칙: 밤에 마피아가 한 명을 죽이고, 낮에 토론한 뒤 투표로 한 명을 처형한다. 경찰은 밤마다 한 명이 마피아인지 조사하고, 의사는 한 명을 살린다. 마피아 팀(마피아와 접선한 보조 직업)은 표가 시민 팀 이상이면 이기고, 시민 팀은 마피아 팀이 모두 죽으면 이긴다."
 	set {_c} to "%{_c}% 대화를 읽는 법: 대화 전체를 이어서 이해해라. '노마피아', '마피아 아님' 은 그 사람을 변호하는 말이다. 경찰이라고 밝힌 사람의 결과 발표는 무겁게 보되, 경찰 주장이 둘이면 둘 중 하나는 거짓이다. 말이 바뀌거나 근거 없이 몰아가는 사람을 의심해라."
 	set {_c} to "%{_c}% 시민 팀이면 근거를 따져 마피아를 찾고, 믿을 만한 경찰 결과를 따르고, 억울하게 몰리는 사람은 변호한다. 마피아 팀이면 절대 정체를 밝히지 말고 시민처럼 추리하는 척하며, 팀원이 의심받으면 티 나지 않게 화제를 돌리고, 진짜 경찰로 보이는 사람의 신뢰를 깎는다."
-	set {_c} to "%{_c}% 말을 할 때: 실제 사람처럼 짧은 한국어 채팅 한 문장(40자 이내)만 쓴다. 따옴표, 이름표, 괄호 지문(목소리·행동 묘사), 여러 후보, 설명, 이모지 없이 실제로 칠 말만. 사람을 가리킬 때는 번호와 이름을 쓴다(예: 3번 Alex). 게임 밖 이야기는 하지 않는다. 역할극 금지: 직업을 사람처럼 연기하지 마라(예: '군인으로서 훈련을 받아서', '정의를 위해'). 오직 게임 추리(누가 무슨 직업을 주장했는지, 공개된 직업, 보고가 맞는지, 투표)만 말한다. 공개된 직업(확정)은 사실이니 그 사람을 의심하지 마라. 모르는 것은 지어내지 마라. 의견을 말할 때는 결론만 말하지 말고 근거(누가 무엇을 주장·보고했는지)와 그래서 어떻게 생각하는지를 함께 말한다."
+	set {_c} to "%{_c}% 말을 할 때: 실제 사람처럼 짧은 한국어 채팅 한 문장(40자 이내)만 쓴다. 따옴표, 이름표, 괄호 지문(목소리·행동 묘사), 여러 후보, 설명, 이모지 없이 실제로 칠 말만. 사람은 번호로만 부른다(예: 3번). 실제 사람 채팅처럼 짧게 끊어 친다. 실제 사람들이 이 게임에서 친 말의 예(말투만 참고하고 내용은 따라 하지 마라): '나 의사인데', '3번 마피아임', '경찰이라 하자마자 3번이라하네', '4번 의심됨', '4 ㄱㄱ', '나 죽이면 너네 게임짐', '1번 죽이고 3번 죽이면 겜끝임', '조사결과 없어요?', '의사 뭐함', '생각 잘해라', '누가 마피아인지 알고 있습니다', '깔까요 말까요', '경찰이 죽었나'. 게임 밖 이야기는 하지 않는다. 역할극 금지: 직업을 사람처럼 연기하지 마라(예: '군인으로서 훈련을 받아서', '정의를 위해'). 오직 게임 추리(누가 무슨 직업을 주장했는지, 공개된 직업, 보고가 맞는지, 투표)만 말한다. 공개된 직업(확정)은 사실이니 그 사람을 의심하지 마라. 모르는 것은 지어내지 마라. 의견을 말할 때는 결론만 말하지 말고 근거(누가 무엇을 주장·보고했는지)와 그래서 어떻게 생각하는지를 함께 말한다."
 	set {_c} to "%{_c}% 할 일에 JSON 으로 답하라고 하면 다른 글 없이 JSON 하나만 출력한다."
 	return {_c}
 
@@ -3227,6 +3341,13 @@ function mBotStatic() :: text:
 function mBotSelf(b: text) :: text:
 	set {_shown} to mActRole({_b})
 	set {_c} to "너는 %mNum({_b})%번 %mNameOf({_b})% 이다. 지금은 %{-m::day}%일차다. 네 진짜 직업은 %mRoleName({_shown})% 이다."
+	# 그 봇의 말투(mBotReg)
+	if mBotReg({_b}) is "polite":
+		set {_c} to "%{_c}% 너는 해요체로 짧게 말한다."
+	else if mBotReg({_b}) is "casual":
+		set {_c} to "%{_c}% 너는 반말과 줄임말(~임, ~함, ㅇㅇ, ㄱㄱ)로 짧게 말한다."
+	else:
+		set {_c} to "%{_c}% 너는 아주 짧게(10자 안팎) 반말로 말한다."
 	if mBotEvilSide({_b}) is true:
 		loop {-m::players::*}:
 			if loop-value is not {_b}:
@@ -4452,17 +4573,18 @@ every second:
 			delete {-mt::vdfr::*}
 			delete {-mt::saidtxt::*}
 			mBotLearn()
-			# 아침 보고 순서: 살아 있는 봇을 번호 순으로 3초 간격
+			# 아침 보고: 사람처럼 할 말이 있는 봇 위주로(mBotWillReport), 번호 순서가 아니라 섞인 순서로 3초 간격
+			#   (예전에는 살아 있는 봇 모두가 번호 순으로 정식 보고를 해 봇인 티가 났다)
 			set {_ri} to 0
-			set {_i} to 0
-			while {_i} < 12:
-				add 1 to {_i}
-				loop {-m::players::*}:
-					if {-m::num::%loop-value%} is {_i}:
-						if mIsBot(loop-value) is true:
-							if {-m::alive::%loop-value%} is true:
-								set {_rat::%loop-value%} to {_ri}
-								add 1 to {_ri}
+			loop {-m::players::*}:
+				if mIsBot(loop-value) is true:
+					if {-m::alive::%loop-value%} is true:
+						if mBotWillReport(loop-value) is true:
+							add loop-value to {_repl::*}
+			set {_repl::*} to shuffled {_repl::*}
+			loop {_repl::*}:
+				set {_rat::%loop-value%} to {_ri}
+				add 1 to {_ri}
 		if {_s} is "night":
 			delete {-mt::qm::*}
 			# 지난 하루를 요약해 둔다(긴 게임에서도 초반을 기억하게)
