@@ -407,7 +407,44 @@ public final class Brain {
             if (!"doctor".equals(f.claim[r.who])) continue;
             if (worlds[o + r.who] == C && worlds[o + r.tgt] == M) x *= 0.15;
         }
+        // 3) 밤 사망 패턴: 마피아는 위협적인 사람(밝힌 직업이 경찰 > 탐정 > 의사 …)부터 죽인다.
+        //    밤 사망마다 "이 세계에서 마피아가 그 사람을 고를 가능성" = 위협² / (그 밤 살아 있던 마피아 아닌 사람들의 위협² 합)을 곱한다.
+        //    예) 경찰을 주장한 사람이 살아 있는데 덜 위협적인 사람이 죽었다면, 그 경찰이 진짜(시민 팀)인 세계일수록 덜 그럴듯하다
+        for (int v = 0; v < n; v++) {
+            int k = f.dd[v];
+            if (k <= 0 || !f.nd[v]) continue;
+            if (worlds[o + v] == M) continue;
+            double sum = 0;
+            int cnt = 0;
+            for (int c = 0; c < n; c++) {
+                if (worlds[o + c] == M) continue;
+                if (f.dd[c] > 0 && f.dd[c] < k) continue; // 그 밤 전에 이미 밤에 죽음
+                if (!f.alive[c] && f.dd[c] == 0) continue; // 처형된 사람(언제인지 몰라 뺀다)
+                sum += threatOf(f, c, worlds[o + c]);
+                cnt++;
+            }
+            // 반은 위협 순, 반은 아무나(마피아가 의사 보호를 피하거나 누명을 노려 일부러 위협적이지 않은 사람을 죽이기도 한다)
+            if (sum > 0 && cnt > 0) x *= (0.5 * threatOf(f, v, worlds[o + v]) / sum + 0.5 / cnt) * cnt;
+        }
         return x;
+    }
+
+    /** 마피아 봇이 보는 위협(mtest.sk mBotThreat 의 직업 가치와 같게). 이 세계에서 c 가 시민 팀이 아니면(거짓 주장) 마피아는 팀원 외에는 알 길이 없어 같은 값을 쓴다 */
+    static double threatOf(Facts f, int c, int type) {
+        String r = f.pub[c] >= 0 ? null : f.claim[c];
+        if (f.pub[c] == C) return 60;
+        if (r == null) return 25;
+        switch (r) {
+            case "police": return 120;
+            case "detective": return 100;
+            case "doctor": return 85;
+            case "guardian": return 70;
+            case "shaman": case "reporter": return 55;
+            case "vigilante": return 50;
+            case "thug": return 30;
+            case "soldier": return 8;
+            default: return 15;
+        }
     }
 
     /** 관점 c 에서의 확률 [종류][참가자]. 맞는 세계가 없으면 null */
