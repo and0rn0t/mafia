@@ -3,7 +3,8 @@
 # 명령(관리자 전용):
 #   /mtest start [봇 수]       로비에서 봇(기본 7명)을 넣고 바로 시작한다. 접속 중인 사람(관전 선택 제외) + 봇이 참가자
 #   /mtest start fill [인원]  로비의 사람 수에 맞춰 전체 인원(기본 8)이 되도록 봇을 채워 시작한다
-#   /mtest level easy|normal|hard  봇 난이도({mcfg::botlevel}, 기본 hard)
+#   /mtest level easy|normal|hard  봇 난이도({mcfg::botlevel}, 기본 normal)
+#   /mtest simlevel <시민 쪽> <마피아 쪽> | off  빠른 시뮬레이션에서 양쪽 난이도를 따로({mcfg::simlv::town}, {mcfg::simlv::mafia})
 #   /mtest role <직업id> [이름]  내(또는 그 참가자의) 직업을 게임 중에 바꾼다(시험용, 직업 중복 검사 없음). 이름은 봇 이름 또는 닉네임
 #   /mtest info                모든 참가자의 직업/팀/생존/이번 밤 선택/투표와 남은 시간
 #   /mtest skip                지금 단계를 바로 끝낸다(남은 시간 1초)
@@ -211,7 +212,7 @@ function mBotScore(b: text, t: text) :: number:
 				set {_w} to mWmScore({_b}, {_t})
 				if {_w} > -9999:
 					# 난이도(mBotNoise): 쉬울수록 판단이 흔들린다
-					return mBotSus({_b}, {_t}) + {_w} + (random number between 0 and mBotNoise())
+					return mBotSus({_b}, {_t}) + {_w} + (random number between 0 and mBotNoise({_b}))
 	set {_s} to mBotSus({_b}, {_t}) + mBotFacts({_b}, {_t})
 	if {_k} is "evil":
 		add 150 to {_s}
@@ -968,7 +969,7 @@ function mWmProbePick(b: text, c: texts, kind: text) :: text:
 	if {-mt::wmok} is not set:
 		return ""
 	# 쉬운 난이도: 반쯤은 계산 없이(의심 가는 사람을) 조사한다
-	if {mcfg::botlevel} is "easy":
+	if mBotLevel({_b}) is "easy":
 		if chance of 50%:
 			return ""
 	set {_cons} to mWmCons({_b})
@@ -1657,12 +1658,28 @@ every second:
 	else if {-mt::endsaid} is set:
 		delete {-mt::endsaid}
 
-# 난이도({mcfg::botlevel}: easy / normal / hard, 기본 hard): 판단에 섞는 흔들림의 크기. 쉬울수록 봇이 틀린다
-function mBotNoise() :: number:
-	if {mcfg::botlevel} is "easy":
-		return 90
-	if {mcfg::botlevel} is "normal":
-		return 35
+# 난이도(봇마다): easy / normal / hard. 지금까지 만든 봇이 normal 이고, hard 는 고수 수준을 목표로 기능을 더해 가는 자리다(mBotHard 로 켠다).
+#   보통 게임: {mcfg::botlevel}(기본 normal). 빠른 시뮬레이션에서 {mcfg::simlv::town}·{mcfg::simlv::mafia} 가 있으면
+#   시민 쪽 봇과 거짓말하는 쪽 봇(마피아 팀·보조·중립)의 난이도를 따로 정해 맞붙인다(/mtest simlevel).
+function mBotLevel(b: text) :: text:
+	if {-msim::left} is set:
+		if {mcfg::simlv::town} is set:
+			if mBotLiar({_b}) is true:
+				return {mcfg::simlv::mafia}
+			return {mcfg::simlv::town}
+	if {mcfg::botlevel} is set:
+		return {mcfg::botlevel}
+	return "normal"
+
+function mBotHard(b: text) :: boolean:
+	if mBotLevel({_b}) is "hard":
+		return true
+	return false
+
+# 판단에 섞는 흔들림의 크기: easy 만 흔들린다(쉬울수록 봇이 틀린다)
+function mBotNoise(b: text) :: number:
+	if mBotLevel({_b}) is "easy":
+		return 70
 	return 0
 
 # 투표 전에 사람에게 누구 찍을지 묻는다(결론 시간에, 아직 찍을 사람을 말하지 않은 사람에게 하루 한 번). 물었으면 true
@@ -1776,7 +1793,7 @@ function mBotThreat(b: text, t: text) :: number:
 		if {_pf} >= 60:
 			subtract 70 from {_s}
 	# 난이도(mBotNoise)
-	return {_s} + (random number between 0 and mBotNoise())
+	return {_s} + (random number between 0 and mBotNoise({_b}))
 
 # 살아 있는 다른 참가자 중 점수가 가장 높은 사람(c 목록 안에서). 같은 마피아 팀원은 마피아 팀 봇이 고르지 않는다
 function mBotBest(b: text, c: texts, mode: text) :: text:
@@ -3168,8 +3185,14 @@ function mBotSay(b: text, msg: text, fx: text = ""):
 	if {_fx} starts with "ie|":
 		if {-mt::gfree} is set:
 			if {-mt::gfree} - {-mau::sec} > 20:
-				mBotDbg("말 버림(차례 대기 김) %mNum({_b})%번: %mBotPlain({_msg})%")
-				stop
+				# 판을 가르는 말(사칭 반박, 맞경, 해명, 경찰 결과, 질문 답)은 늦더라도 버리지 않는다
+				set {_fk::*} to split {_fx} at "|"
+				set {_keep} to false
+				if {_fk::2} is "real_vs_fake" or "counter_clash" or "fake_police" or "police_mafia" or "police_town" or "defend" or "defend_role" or "defend_why" or "answer" or "conflict":
+					set {_keep} to true
+				if {_keep} is false:
+					mBotDbg("말 버림(차례 대기 김) %mNum({_b})%번: %mBotPlain({_msg})%")
+					stop
 	if {_msg} contains "^":
 		set {_parts::*} to split {_msg} at "^"
 		# 빈 줄을 빼고 마지막 줄 번호
@@ -5252,6 +5275,8 @@ function mSimSummary():
 	if {_g} > 0:
 		set {_avg} to round({_days} * 10 / {_g}) / 10
 	mSimLog("===== 요약: %{_g}%판, %{-msim::n}%명 =====")
+	if {mcfg::simlv::town} is set:
+		mSimLog("난이도: 시민 쪽 %{mcfg::simlv::town}% 대 마피아 쪽 %{mcfg::simlv::mafia}%")
 	mSimLog("승리: 시민 %{_wc}%(%mSimPct({_wc}, {_g})%) / 마피아 %{_wm}%(%mSimPct({_wm}, {_g})%) / 중립 %{_wn}% / 무승부 %{_wd}%")
 	mSimLog("처형 %{_ex}%번: 시민 팀 %{_ec}%(%mSimPct({_ec}, {_ex})%) / 마피아 팀 %{_em}%(%mSimPct({_em}, {_ex})%) / 중립 %{_en}% / 접선 전 보조 %{_eo}%, 처형 없는 날 %{_ne}%")
 	mSimLog("1일차 처형 %{_d1}%번 중 시민 팀 %{_d1c}%(%mSimPct({_d1c}, {_d1})%), 경찰·의사 처형 %{_ek}%번, 평균 %{_avg}%일")
@@ -5313,7 +5338,7 @@ command /mtest [<text>] [<text>] [<text>]:
 		set {_me} to "%uuid of player%"
 		set {_a} to arg-1
 		if {_a} is not set:
-			send "&7사용법: /mtest start [봇 수 | fill [인원]] | level easy|normal|hard | sim <판 수> [인원] | sim stop | role <직업id> [이름] | info | ai <이름> | llm ... | skip | kill <이름> | auto | stop"
+			send "&7사용법: /mtest start [봇 수 | fill [인원]] | level easy|normal|hard | simlevel <시민> <마피아>|off | sim <판 수> [인원] | sim stop | role <직업id> [이름] | info | ai <이름> | llm ... | skip | kill <이름> | auto | stop"
 			stop
 		# 빠른 시뮬레이션: /mtest sim <판 수> [인원 6~12] | /mtest sim stop
 		if {_a} is "sim":
@@ -5351,7 +5376,10 @@ command /mtest [<text>] [<text>] [<text>]:
 			set {-msim::n} to {_pn}
 			set {-msim::total} to {_g}
 			set {-msim::left} to {_g}
-			mSimLog("시작: %{_g}%판, 봇 %{_pn}%명")
+			set {_lvs} to ""
+			if {mcfg::simlv::town} is set:
+				set {_lvs} to ", 시민 쪽 %{mcfg::simlv::town}% 대 마피아 쪽 %{mcfg::simlv::mafia}%"
+			mSimLog("시작: %{_g}%판, 봇 %{_pn}%명%{_lvs}%")
 			send "&6[시뮬레이션] &7봇 %{_pn}%명으로 %{_g}%판을 빠르게 돌립니다. 그동안 관전으로 빠집니다. 결과는 콘솔의 [mafia-sim] 줄."
 			stop
 		if {_a} is "start":
@@ -5402,13 +5430,27 @@ command /mtest [<text>] [<text>] [<text>]:
 				stop
 			send "&6[시험] &7봇 %{_n}%명과 게임을 시작했습니다. /mtest info 로 직업을 볼 수 있습니다."
 			stop
-		# 봇 난이도: /mtest level easy|normal|hard ({mcfg::botlevel}, 기본 hard). 쉬울수록 봇의 판단이 흔들린다(mBotNoise)
+		# 빠른 시뮬레이션의 양쪽 난이도: /mtest simlevel <시민 쪽> <마피아 쪽> | off (예: simlevel hard normal = hard 시민 대 normal 마피아)
+		if {_a} is "simlevel":
+			if arg-2 is "off":
+				delete {mcfg::simlv::*}
+				send "&6[시험] &7시뮬레이션 난이도 맞대결을 껐습니다(보통 난이도 설정을 따름)."
+				stop
+			if arg-2 is "easy" or "normal" or "hard":
+				if arg-3 is "easy" or "normal" or "hard":
+					set {mcfg::simlv::town} to arg-2
+					set {mcfg::simlv::mafia} to arg-3
+					send "&6[시험] &7시뮬레이션: 시민 쪽 %arg-2% 대 마피아 쪽 %arg-3%"
+					stop
+			send "&7사용법: /mtest simlevel <easy|normal|hard> <easy|normal|hard> | off"
+			stop
+		# 봇 난이도: /mtest level easy|normal|hard ({mcfg::botlevel}, 기본 normal). easy 는 판단이 흔들리고(mBotNoise), hard 는 고수 기능이 켜진다(mBotHard)
 		if {_a} is "level":
 			if arg-2 is "easy" or "normal" or "hard":
 				set {mcfg::botlevel} to arg-2
 				send "&6[시험] &7봇 난이도를 %arg-2%(으)로 바꿨습니다."
 				stop
-			set {_lv} to "hard"
+			set {_lv} to "normal"
 			if {mcfg::botlevel} is set:
 				set {_lv} to {mcfg::botlevel}
 			send "&7사용법: /mtest level easy|normal|hard (지금: %{_lv}%)"
