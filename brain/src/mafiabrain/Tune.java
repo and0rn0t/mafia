@@ -77,7 +77,24 @@ public final class Tune {
         System.out.println("걸린 시간 " + (System.currentTimeMillis() - t0) / 1000 + "초");
     }
 
+    /**
+     * 난이도 비교: 같은 판들(같은 씨앗)로 시민 쪽 normal 과 hard 를 돌려 결과를 나란히 보여 준다(마피아 쪽은 normal).
+     *   실행: java -cp MafiaBrain.jar mafiabrain.Tune versus [판수=300]
+     */
+    static void versus(int games) {
+        long t0 = System.currentTimeMillis();
+        Sim.townLevel = "normal";
+        Res n = eval(games, 99000);
+        System.out.println("시민 normal: " + fmt(n));
+        Sim.townLevel = "hard";
+        Res h = eval(games, 99000);
+        System.out.println("시민 hard:   " + fmt(h));
+        Sim.townLevel = "normal";
+        System.out.println(games + "판씩, 걸린 시간 " + (System.currentTimeMillis() - t0) / 1000 + "초");
+    }
+
     public static void main(String[] a) throws Exception {
+        if (a.length > 0 && a[0].equals("versus")) { versus(a.length > 1 ? Integer.parseInt(a[1]) : 300); return; }
         if (a.length > 3 && a[3].equals("mafia")) { mafia(Integer.parseInt(a[0]), Integer.parseInt(a[1]), a[2]); return; }
         int games = a.length > 0 ? Integer.parseInt(a[0]) : 150;
         int iters = a.length > 1 ? Integer.parseInt(a[1]) : 60;

@@ -19,6 +19,8 @@ final class Sim {
     static final String[] MPN = {"ccThr", "riskW", "frameW", "keepSus", "fpThr", "pileW", "pileEnd", "pfW", "docDodge", "swing", "vouchP"};
     static final double[] MPD = {0.03, 400, 150, 70, 0.05, 12, 42, 0.6, 60, 1.0, 30};
     static double[] MP = MPD.clone();
+    // 난이도(mtest.sk mBotLevel 과 같게): 시민 쪽 "hard" 면 추론에 고수 관점(Brain.hardFactor)을 쓰고 직업이 겹친 둘을 섣불리 처형하지 않는다
+    static String townLevel = "normal";
 
     final Random rnd;
     int n = 12;
@@ -90,6 +92,7 @@ final class Sim {
         for (String x : pv) s.append(";pv|").append(x);
         for (String x : acc) s.append(";acc|").append(x);
         for (String x : vouch) s.append(";vouch|").append(x);
+        s.append(";al|").append(aliveCsv());
         return s.toString();
     }
 
@@ -97,6 +100,7 @@ final class Sim {
 
     String cons(int b) {
         StringBuilder s = new StringBuilder("me|C;role|").append(actRole(b));
+        if ("hard".equals(townLevel)) s.append(";hard|1");
         for (Map.Entry<String, String> e : know[b].entrySet()) s.append(";k|").append(e.getKey()).append('|').append(e.getValue());
         return s.toString();
     }
@@ -511,6 +515,10 @@ final class Sim {
                 else s += wm(id[b], t);
                 // mtest.sk 와 같게: 자기도 의심하는 사람이면 남의 결론을 많이 따라간다(표 갈림 막기)
                 s += vdn[t] * (wm(id[b], t) > 20 ? 12 : 4);
+                // hard: 직업이 겹친 둘(둘 다 살아 있음) 중 하나는 확신(60%)이 없으면 처형하지 않는다
+                if (!end && "hard".equals(townLevel) && pub[t] < 0 && claim[t] != null && Brain.UNIQUE.contains(claim[t]) && pm(id[b], t) < 0.6) {
+                    for (int o : aliveList()) if (o != t && claim[t].equals(claim[o])) { s -= 80; break; }
+                }
                 if (!end) s -= protect(b, t) * 0.7;
                 else {
                     double eg = Brain.endgame(id[b], cons(b), alc, id[t]);
