@@ -1025,8 +1025,10 @@ function mWmEndWin(b: text, t: text) :: number:
 function mBotFakePol(b: text, t0: text, at: text) :: text:
 	if {-mt::wmok} is not set:
 		return ""
+	# 밤에 실제로 능력을 썼으면 가끔(25%)만 그 대상을 그대로 말한다(대개 밤에 죽은 사람이라 매번 그러면 패턴이 보인다)
 	if {_at} is not "-":
-		return "%{_t0}%|town"
+		if chance of 25%:
+			return "%{_t0}%|town"
 	set {_mates} to mWmMates({_b})
 	set {_base} to "cl|%{_b}%|police"
 	# "시민" 후보: 팀원(감싸기) 또는 아무 시민
@@ -2002,7 +2004,8 @@ function mBotFakePick(b: text) :: text:
 		if mActRole({_b}) is not "mafia":
 			set {_acts} to true
 	if {_acts} is true:
-		set {_w::*} to "shaman", "shaman", "shaman", "police", "police"
+		# 예전에는 주술사·경찰만 골라(대상 = 밤에 죽은 사람) 사람 눈에 패턴이 보였다. 대상 있는 직업을 넓히고 확인할 수 없는 직업도 섞는다
+		set {_w::*} to "shaman", "shaman", "police", "police", "guardian", "doctor", "terrorist", "reporter", "soldier" and "vigilante"
 	else:
 		set {_w::*} to "terrorist", "terrorist", "terrorist", "vigilante", "vigilante", "vigilante", "reporter", "reporter", "soldier", "soldier", "politician"
 	loop {_w::*}:
@@ -2175,13 +2178,18 @@ function mBotRepMake(b: text) :: text:
 				return "%{_r}%|-|-"
 			set {_t} to "-"
 			if {_r} is "police" or "doctor" or "guardian" or "shaman" or "thug" or "detective":
-				# 밤에 실제로 능력을 썼으면 그 대상을 그대로 말한다(탐정 결과와 어긋나지 않게).
-				#   주술사·경찰은 대상이 밤에 죽어도 말이 되므로 죽은 사람도 그대로, 의사·수호자는 살아 있는 사람만
+				# 밤에 실제로 능력을 썼으면: 살아 있는 대상이면 그대로(탐정 결과와 맞게), 대상이 밤에 죽었으면(마피아의 살해 대상)
+				#   가끔(25%)만 그 사람을 말하고 대개는 살아 있는 다른 사람을 댄다. 매번 "죽은 사람에게 능력을 썼다" 고 하면 사람 눈에 패턴이 보이고,
+				#   탐정이 하필 나를 조사했을 확률은 낮다
 				if {_at} is not "-":
-					if {_r} is "shaman" or "police":
+					if {_al::*} contains {_at}:
 						set {_t} to {_at}
-					else if {_al::*} contains {_at}:
-						set {_t} to {_at}
+					else if {_r} is "shaman" or "police":
+						if chance of 25%:
+							set {_t} to {_at}
+					if {_t} is "-":
+						if size of {_others::*} > 0:
+							set {_t} to random element of {_others::*}
 				if {_t} is "-":
 					# 실제로 능력을 안 썼으면 대상 없이(탐정이 "아무에게도 안 씀"을 봐도 어긋나지 않게)
 					if {_at} is not "-":

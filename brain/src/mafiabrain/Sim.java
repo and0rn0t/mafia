@@ -357,7 +357,7 @@ final class Sim {
         String ms = mates(i);
         if (fakeRole[i] == null) {
             boolean acts = act[i] >= 0;
-            String[] cand = acts ? new String[]{"shaman", "police"} : new String[]{"terrorist", "vigilante", "reporter", "soldier"};
+            String[] cand = acts ? new String[]{"shaman", "police", "guardian", "doctor", "terrorist", "reporter", "soldier", "vigilante"} : new String[]{"terrorist", "vigilante", "reporter", "soldier"};
             List<String> ok = new ArrayList<>();
             for (String c : cand) { boolean taken = false; for (int j = 0; j < n; j++) if (j != i && c.equals(claim[j])) taken = true; if (!taken) ok.add(c); }
             if (ok.isEmpty()) for (String c : new String[]{"politician", "guardian", "thug", "doctor", "detective", "police", "shaman", "terrorist", "vigilante", "reporter", "soldier"}) {
@@ -377,11 +377,13 @@ final class Sim {
         int at = act[i];
         String t = "-", res = "-";
         if (r.equals("police") || r.equals("shaman") || r.equals("doctor") || r.equals("guardian") || r.equals("thug") || r.equals("detective")) {
-            if (at >= 0) t = id[at];
+            // mtest.sk 와 같게: 살아 있는 대상이면 그대로, 밤에 죽은 대상이면 25% 만 그대로 말하고 대개 살아 있는 다른 사람
+            if (at >= 0 && (alive[at] || ((r.equals("shaman") || r.equals("police")) && rnd.nextInt(100) < 25))) t = id[at];
+            else if (at >= 0) { int o = randomOther(i); if (o >= 0) t = id[o]; }
         }
         if (r.equals("police")) {
             res = "town";
-            if (at < 0) {
+            if (at < 0 || rnd.nextInt(100) >= 25) {
                 // 며칠짜리 계획: 첫날 팀원 감싸기 / 둘째 날부터 누명 대상 한 번
                 int bt = -1; double br = 99;
                 for (int x : al) {
