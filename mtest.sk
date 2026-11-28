@@ -218,6 +218,9 @@ function mBotScore(b: text, t: text) :: number:
 #   b = "" 이면 모두가 아는 공개 정보로만 본다(마피아 팀·중립 봇이 시민처럼 그럴듯하게 몰 때).
 #   근거의 종류를 {-mt::whykey} 에(같은 근거를 여러 봇이 되풀이하지 않게, mBotTopicSay), 전제에서 결론으로 가는 짧은 추론을 {-mt::whyinf} 에 남긴다.
 function mBotWhy(b: text, t: text) :: text:
+	# 말하는 봇(근거 문장에서 자기 자신을 가리킬 때 쓴다, mWmSay). 공개 관점("")으로 부를 때는 부르는 쪽이 미리 정해 둔다
+	if {_b} is not "":
+		set {-mt::wmsp} to {_b}
 	set {-mt::whykey} to ""
 	set {-mt::whyinf} to ""
 	set {_rt} to mBotRef({_t})
@@ -811,6 +814,8 @@ function mWmWhy(b: text, t: text, avoid: text = "") :: text:
 				# 둘 다 살아 있는 직업 겹침은 그 자체로는 둘 중 누구인지 말해 주지 않는다: "둘 중엔" 으로 말한다
 				if {_s} contains " 둘 다 ":
 					set {-mt::whyinf} to "둘 중엔 %mBotRefS({_t})% 님 쪽이 더 걸려요"
+				if {_s} contains "저예요":
+					set {-mt::whyinf} to "그러니까 %mBotRefS({_t})% 님이 가짜예요"
 				return {_s}
 	return ""
 
@@ -838,6 +843,14 @@ function mWmSay(item: text, t: text) :: text:
 			return "%{_rt}% 님 %{_rn}% 주장이 다른 말이랑 안 맞아요"
 		if {-mt::claim::%{_o}%} is not {_tc}:
 			return ""
+		# 겹친 상대가 말하는 나: "○번 님도 경찰이래요. 진짜 경찰은 저예요"
+		if {-mt::wmsp} is set:
+			if {_o} is {-mt::wmsp}:
+				return "%{_rt}% 님도 %{_rn}%%mKoIrae({_rn})%. 진짜 %{_rn}%%mKoEun({_rn})% 저예요"
+		# 겹친 상대가 투표로 처형됐으면(밤에 죽은 게 아니면) 지난 일로 말한다
+		if {-m::alive::%{_o}%} is not true:
+			if {-mt::nd::%{_o}%} is not set:
+				return "%mBotRef({_o})% 님도 %{_rn}%%mKoIra({_rn})% 했었는데 %{_rt}% 님도 %{_rn}%%mKoIrae({_rn})%"
 		if {-mt::nd::%{_o}%} is set:
 			return "%mBotRef({_o})% 님이 %{_rn}%%mKoIra({_rn})% 했다가 밤에 죽었는데 %{_rt}% 님도 %{_rn}%%mKoIrae({_rn})%"
 		return "%{_rt}% 님이랑 %mBotRef({_o})% 님 둘 다 %{_rn}%%mKoIrae({_rn})%"
@@ -988,6 +1001,9 @@ function mWmEnd() :: boolean:
 		if {-m::alive::%loop-value%} is true:
 			add 1 to {_n}
 	if {_n} <= 6:
+		# 처음 인원의 절반 이하일 때만(8인 판에서 1일차에 6명이 남았다고 막판으로 보지 않게)
+		if {_n} * 2 > size of {-m::players::*}:
+			return false
 		if {_n} >= 3:
 			return true
 	return false
@@ -1118,8 +1134,10 @@ function mBotStyled(b: text, why: text, inf: text) :: text:
 		if {_i} is not "":
 			set {_i} to "%{_i}%. 아니면 해명해 주세요"
 	else if {_st} is "bold":
+		# 단호하게 말하되, 실제로 근거가 강할 때만("제일 유력", "가짜예요", 조사 결과). 반반 상황(둘 중엔 …)에 "거의 확실해요" 라고 하지 않게
 		if {_i} is not "":
-			set {_i} to "%{_i}%. 거의 확실해요"
+			if {_i} contains "제일 유력" or "가짜예요" or "직접 조사":
+				set {_i} to "%{_i}%. 거의 확실해요"
 	if {_i} is "":
 		return {_w}
 	if {_w} is "":
@@ -1175,6 +1193,7 @@ function mBotAnswer(b: text, s: text, msg: text) :: text:
 	if {_t} is {_b}:
 		return ""
 	if {_liar} is true:
+		set {-mt::wmsp} to {_b}
 		set {_why} to mBotWhy("", {_t})
 	else:
 		set {_why} to mBotWhy({_b}, {_t})
@@ -1276,6 +1295,19 @@ function mBotDocGuess() :: text:
 				set {_best} to {_x}
 	set {-mt::dodge::%{-m::day}%} to {_best}
 	return {_best}
+
+# 봇이 자기 자신을 "5번 Leo 님" 처럼 남 부르듯 말하지 않게: 자기 이름 자리를 "저/제가/저는/저를/저도/저랑" 으로 바꾼다(mBotSayNow 가 모든 말에 쓴다)
+function mBotSelfRef(b: text, s: text) :: text:
+	set {_x} to {_s}
+	loop mBotRef({_b}) and mBotRefS({_b}):
+		set {_r} to loop-value
+		replace all "%{_r}% 님이랑" in {_x} with "저랑"
+		replace all "%{_r}% 님이" in {_x} with "제가"
+		replace all "%{_r}% 님은" in {_x} with "저는"
+		replace all "%{_r}% 님을" in {_x} with "저를"
+		replace all "%{_r}% 님도" in {_x} with "저도"
+		replace all "%{_r}% 님" in {_x} with "저"
+	return {_x}
 
 # 거짓말하는 쪽(마피아 팀·중립 살해자·보조)이 본 t 의 위협 점수. 밤에 죽이거나 막을 사람, 낮에 몰 사람을 고를 때 쓴다(고수의 우선순위):
 #   1) 경찰(주장 하나뿐이거나 공개) > 탐정 > 의사·수호자 > 주술사·기자 > 자경단 순으로 위험하다. 팀원을 마피아로 지목한 경찰은 더 위험하다.
@@ -1660,6 +1692,7 @@ function mTestVote(id: text):
 			if {-mt::vdecl::%{_id}%} is not set:
 				if chance of 35%:
 					if mBotLiar({_id}) is true:
+						set {-mt::wmsp} to {_id}
 						set {_vw} to mBotWhy("", {_best})
 					else:
 						set {_vw} to mBotWhy({_id}, {_best})
@@ -1679,6 +1712,7 @@ function mBotDeclare(b: text):
 		stop
 	set {-mt::vdecl::%{_b}%} to {_t}
 	if mBotLiar({_b}) is true:
+		set {-mt::wmsp} to {_b}
 		set {_why} to mBotWhy("", {_t})
 	else:
 		set {_why} to mBotWhy({_b}, {_t})
@@ -1688,9 +1722,15 @@ function mBotDeclare(b: text):
 		if mWmEnd() is true:
 			if {-mt::egw::%{_b}%::%{_t}%} is set:
 				set {_egp} to rounded ({-mt::egw::%{_b}%::%{_t}%} * 100)
-				set {_inf} to "사람이 얼마 안 남아서 오늘 틀리면 위험해요. 따져 보면 %mBotRefS({_t})% 님을 처형해야 이길 확률이 제일 높아요(%{_egp}%%% 정도)"
+				# 승률이 반을 넘을 때만 숫자를 말한다(33% 를 "제일 높아요" 라고 하면 어색하다)
+				if {_egp} >= 50:
+					set {_inf} to "오늘 틀리면 위험해요. 따져 보면 %mBotRefS({_t})% 님을 처형해야 이길 확률이 제일 높아요(%{_egp}%%% 정도)"
+				else:
+					set {_inf} to "오늘 틀리면 위험해요. 그래도 따져 보면 %mBotRefS({_t})% 님이 그나마 제일 나아요"
+				# 근거가 따로 없으면 결론만 말한다(예전에는 "남은 사람이 얼마 없어요" 를 근거처럼 말했다)
 				if {_why} is "":
-					set {_why} to "남은 사람이 얼마 없어요"
+					set {_why} to {_inf}
+					set {_inf} to ""
 	# 이 결론이 채팅에 나온 뒤에 다른 봇이 따라가도록 결론 수는 말이 나온 순간 센다(mBotFxRun "decl")
 	set {_rs} to "0"
 	if {_why} is not "":
@@ -2722,6 +2762,8 @@ function mBotMafiaSay(b: text, msg: text):
 function mBotSayNow(b: text, msg: text):
 	if {-m::alive::%{_b}%} is not true:
 		stop
+	# 자기 자신을 남 부르듯 하지 않게("5번 Leo 님" → "저")
+	set {_msg} to mBotSelfRef({_b}, {_msg})
 	# 같은 날 같은 말을 되풀이하지 않는다
 	if {-mt::saidtxt::%{_b}%::*} contains {_msg}:
 		stop
@@ -2795,9 +2837,11 @@ function mBotClaim(s: text, t: text, kind: text):
 							if mBotK({_b}, {_t}) is "mafia":
 								mBotAddSus({_b}, {_s}, 60)
 							else if chance of 15%:
-								if {_ag} is false:
-									set {_ag} to true
-									mBotQueue({_b}, "agree|%{_t}%", random integer between 3 and 8)
+								# 자기가 지목당했으면 맞장구치지 않는다("저도 6번 님 의심돼요" 를 6번이 말하지 않게)
+								if {_t} is not {_b}:
+									if {_ag} is false:
+										set {_ag} to true
+										mBotQueue({_b}, "agree|%{_t}%", random integer between 3 and 8)
 					else if mBotK({_b}, {_s}) is "mafia":
 						# 아는 마피아의 말은 거꾸로 받아들인다
 						if {_kind} is "mafia":
@@ -2911,6 +2955,9 @@ function mBotTalk(b: text):
 			if mBotLiar({_b}) is false:
 				set {_rk} to {_b}
 			set {_rw} to mWmWhy({_rk}, {_s}, {_b})
+			# 둘 다 같은 직업이라는 말은 지목한 사람만 의심할 근거가 못 된다
+			if {_rw} contains " 둘 다 ":
+				set {_rw} to ""
 			if {_rw} is not "":
 				mBotSpeak({_b}, "defend_why", {_s}, "", {_rw})
 				stop
@@ -2989,6 +3036,7 @@ function mBotTalk(b: text):
 				if chance of 50%:
 					set {_best} to ""
 		if {_best} is not "":
+			set {-mt::wmsp} to {_b}
 			set {_why} to mBotWhy("", {_best})
 			if {_why} is not "":
 				if mBotTopicSay({_b}, {_best}, {_why}) is true:
@@ -3406,6 +3454,11 @@ function mBotLlmPoll():
 				set {_res} to {_f}.get()
 				if {_res}.statusCode() is 200:
 					set {_say} to mBotLlmText({_res}.body())
+					# 작은 모델이 자기 자신을 사칭자·마피아로 말하는 답("6번 님과 8번(나) 님은 사칭입니다")은 버리고 정해 둔 문장으로
+					if {_say} contains "%mNum({_b})%번":
+						if {_say} contains "사칭" or "마피아" or "가짜" or "거짓말":
+							mBotDbg("%mNum({_b})%번 AI 답이 자기 자신을 몰아 버림: %{_say}%")
+							set {_say} to ""
 				else:
 					set {-mtllm::err} to "HTTP %{_res}.statusCode()%: %{_res}.body()%"
 		else if {-mau::sec} - {-mtllm::t::%{_b}%} > mBotLlmWait() + 1:
@@ -4072,6 +4125,8 @@ function mBotMadPossible() :: boolean:
 #   ㅇㅇ → 응, ㄴㄴ → 아니, ㅇㅈ → 인정, ㄹㅇ → 진짜, 썻 → 썼, 됬 → 됐
 function mBotNormalize(msg: text) :: text:
 	set {_s} to {_msg}
+	# 오타로 끼어든 자음("경찰ㄴ임", "의사ㅇ에요")은 뺀다: 한글 글자 뒤 자음 하나 + 끝말
+	set {_s} to {_s}.replaceAll("([가-힣])[ㄱ-ㅎ](임|이다|이야|입니다|이에요|에요|예요|이요|요)", "$1$2")
 	set {_s} to {_s}.replaceAll("ㅁㅍ|맢피아|맢|마피(?!아)", "마피아")
 	set {_s} to {_s}.replaceAll("번\s*(가죠|가자|갑시다|갈게요|갈께요|가요|감|ㄱ+)(?![가-힣])", "번 투표하자")
 	set {_s} to {_s}.replaceAll("ㄱㄱ+", " 투표하자")
