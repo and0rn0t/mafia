@@ -37,12 +37,12 @@ public final class Brain {
 
     // ---- 가중치(자동 튜닝 대상, brain/src/mafiabrain/Tune.java). 이름 순서는 NAMES 와 같다
     static final String[] NAMES = {"eps", "epsMad", "liarPol", "liarOther", "liarAccuse", "ndM", "ndS", "ndN", "liarFlag", "cx", "late",
-            "vouchC", "vouchM", "vouchS", "accC", "accM", "accS", "pvMM", "pvSM", "prot"};
+            "vouchC", "vouchM", "vouchS", "accC", "accM", "accS", "pvMM", "pvSM", "prot", "killMix"};
     static final int EPS = 0, EPS_MAD = 1, LIAR_POL = 2, LIAR_OTHER = 3, LIAR_ACCUSE = 4, ND_M = 5, ND_S = 6, ND_N = 7, LIARFLAG = 8, CX = 9, LATE = 10,
-            VOUCH_C = 11, VOUCH_M = 12, VOUCH_S = 13, ACC_C = 14, ACC_M = 15, ACC_S = 16, PV_MM = 17, PV_SM = 18, PROT = 19;
+            VOUCH_C = 11, VOUCH_M = 12, VOUCH_S = 13, ACC_C = 14, ACC_M = 15, ACC_S = 16, PV_MM = 17, PV_SM = 18, PROT = 19, KILL_MIX = 20;
     // 자동 튜닝(Tune, 100판 × 40번, brain/tuned.txt) 결과. 두 번째 튜닝에서 liarOther·liarAccuse·ndM·ndS·ndN 만 받아들였다(cx·late 는 시뮬레이터에 그 사실이 없어 근거 없이 움직였고, vouchM 6.0 은 시뮬레이터의 감싸기 방식에 지나치게 맞춘 값이라 3.44 유지). 손으로 정한 처음 값: {0.04, 0.15, 0.10, 0.08, 0.2, 0.08, 0.5, 0.8, 0.02, 110, 0.7, 0.85, 1.6, 1.2, 1.2, 0.6, 0.85, 0.45, 0.75, 0.15}
     static final double[] DEF = {0.054, 0.128, 0.10, 0.110, 0.196, 0.095, 0.444, 0.412, 0.02, 110, 0.7,
-            0.85, 3.44, 1.2, 1.2, 0.6, 0.99, 0.49, 0.50, 0.15};
+            0.85, 3.44, 1.2, 1.2, 0.6, 0.99, 0.49, 0.50, 0.15, 0.5};
     static double[] W = DEF.clone();
 
     /** 가중치 하나 바꾸기(튜닝용). 이름이 없으면 false */
@@ -424,7 +424,7 @@ public final class Brain {
                 cnt++;
             }
             // 반은 위협 순, 반은 아무나(마피아가 의사 보호를 피하거나 누명을 노려 일부러 위협적이지 않은 사람을 죽이기도 한다)
-            if (sum > 0 && cnt > 0) x *= (0.5 * threatOf(f, v, worlds[o + v]) / sum + 0.5 / cnt) * cnt;
+            if (sum > 0 && cnt > 0) x *= (W[KILL_MIX] * threatOf(f, v, worlds[o + v]) / sum + (1 - W[KILL_MIX]) / cnt) * cnt;
         }
         return x;
     }

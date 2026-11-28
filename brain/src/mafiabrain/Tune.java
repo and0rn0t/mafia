@@ -93,7 +93,69 @@ public final class Tune {
         System.out.println(games + "판씩, 걸린 시간 " + (System.currentTimeMillis() - t0) / 1000 + "초");
     }
 
+    /**
+     * 시민 모드: hard 시민의 판단 값(Sim.TP)과 밤 사망 패턴 무게(Brain killMix)를 시민 승률이 오르도록 고친다(마피아 쪽은 normal).
+     *   실행: java -cp MafiaBrain.jar mafiabrain.Tune town [판수=200] [시도=25] [결과파일]
+     */
+    static void town(int games, int iters, String out) throws Exception {
+        long seed = 77000;
+        Random rnd = new Random(21);
+        long t0 = System.currentTimeMillis();
+        Sim.townLevel = "hard";
+        Res best = eval(games, seed);
+        Res base = best;
+        System.out.println("기본값(hard): " + fmt(best));
+        double[] cur = new double[Sim.TP.length + 1];
+        System.arraycopy(Sim.TP, 0, cur, 0, Sim.TP.length);
+        cur[Sim.TP.length] = Brain.W[Brain.KILL_MIX];
+        String[] names = Arrays.copyOf(Sim.TPN, Sim.TPN.length + 1);
+        names[Sim.TPN.length] = "killMix";
+        for (int it = 1; it <= iters; it++) {
+            double[] trial = cur.clone();
+            int k = 1 + rnd.nextInt(2);
+            StringBuilder ch = new StringBuilder();
+            for (int j = 0; j < k; j++) {
+                int p = rnd.nextInt(trial.length);
+                trial[p] *= Math.exp(rnd.nextGaussian() * 0.4);
+                if (names[p].equals("clashThr")) trial[p] = Math.max(0.3, Math.min(0.95, trial[p]));
+                if (names[p].equals("killMix")) trial[p] = Math.min(1, trial[p]);
+                ch.append(names[p]).append(' ');
+            }
+            System.arraycopy(trial, 0, Sim.TP, 0, Sim.TP.length);
+            Brain.W[Brain.KILL_MIX] = trial[Sim.TP.length];
+            Res r = eval(games, seed);
+            boolean ok = r.town > best.town;
+            System.out.printf("시도 %d [%s]: %s %s%n", it, ch.toString().trim(), fmt(r), ok ? "← 채택" : "");
+            if (ok) { best = r; cur = trial; }
+        }
+        // 확인: 다른 판들에서 normal / hard 기본값 / hard 튜닝값
+        Sim.townLevel = "normal";
+        Res chkN = eval(games, seed + 100000);
+        Sim.townLevel = "hard";
+        System.arraycopy(Sim.TPD, 0, Sim.TP, 0, Sim.TP.length);
+        Brain.W[Brain.KILL_MIX] = Brain.DEF[Brain.KILL_MIX];
+        Res chkD = eval(games, seed + 100000);
+        System.arraycopy(cur, 0, Sim.TP, 0, Sim.TP.length);
+        Brain.W[Brain.KILL_MIX] = cur[Sim.TP.length];
+        Res chkT = eval(games, seed + 100000);
+        StringBuilder sb = new StringBuilder();
+        sb.append("# hard 시민 판단 값 자동 튜닝(").append(games).append("판 × ").append(iters).append("번 시도)\n");
+        sb.append("# 기본값(hard): ").append(fmt(base)).append("\n# 튜닝값(hard): ").append(fmt(best)).append("\n");
+        sb.append("# 확인(다른 판들) normal: ").append(fmt(chkN)).append("\n");
+        sb.append("# 확인(다른 판들) hard 기본값: ").append(fmt(chkD)).append("\n");
+        sb.append("# 확인(다른 판들) hard 튜닝값: ").append(fmt(chkT)).append("\n");
+        for (int i = 0; i < cur.length; i++) sb.append(i == 0 ? "" : ",").append(names[i]).append("=").append(cur[i]);
+        sb.append("\n");
+        Files.write(Paths.get(out), sb.toString().getBytes(StandardCharsets.UTF_8));
+        System.out.print(sb);
+        System.out.println("걸린 시간 " + (System.currentTimeMillis() - t0) / 1000 + "초");
+    }
+
     public static void main(String[] a) throws Exception {
+        if (a.length > 0 && a[0].equals("town")) {
+            town(a.length > 1 ? Integer.parseInt(a[1]) : 200, a.length > 2 ? Integer.parseInt(a[2]) : 25, a.length > 3 ? a[3] : "brain/tuned_town.txt");
+            return;
+        }
         if (a.length > 0 && a[0].equals("versus")) { versus(a.length > 1 ? Integer.parseInt(a[1]) : 300); return; }
         if (a.length > 3 && a[3].equals("mafia")) { mafia(Integer.parseInt(a[0]), Integer.parseInt(a[1]), a[2]); return; }
         int games = a.length > 0 ? Integer.parseInt(a[0]) : 150;

@@ -1703,6 +1703,28 @@ function mBotAskVote(b: text) :: boolean:
 						return true
 	return false
 
+# 시민 쪽 판단 값(난이도별). normal 은 지금까지 값, hard 는 자동 튜닝 값(Java Sim.TP, brain/tuned_town.txt 와 맞춘다)
+#   clashPen: 직업이 겹친 둘 처형 감점 / clashThr: 그 감점을 하는 마피아 확률 기준 / keyDisc: 주요 직업 처형 손해 배율 / follow: 남의 표 따라가기 / stance: 한 번 밝힌 의심 유지
+function mBotTP(b: text, name: text) :: number:
+	if mBotHard({_b}) is true:
+		if {_name} is "clashPen":
+			return 80
+		if {_name} is "clashThr":
+			return 0.6
+		if {_name} is "keyDisc":
+			return 0.7
+		if {_name} is "follow":
+			return 12
+		if {_name} is "stance":
+			return 40
+	if {_name} is "keyDisc":
+		return 0.7
+	if {_name} is "follow":
+		return 12
+	if {_name} is "stance":
+		return 40
+	return 0
+
 # 거짓말하는 쪽(마피아 팀·중립 살해자·보조)이 본 t 의 위협 점수. 밤에 죽이거나 막을 사람, 낮에 몰 사람을 고를 때 쓴다(고수의 우선순위):
 #   1) 경찰(주장 하나뿐이거나 공개) > 탐정 > 의사·수호자 > 주술사·기자 > 자경단 순으로 위험하다. 팀원을 마피아로 지목한 경찰은 더 위험하다.
 #   2) 군인을 주장한 사람은 마피아 공격을 한 번 버텨 밤 하나를 버리게 되니 피한다(암살자는 군인을 무시하므로 상관없다).
@@ -1958,7 +1980,10 @@ function mBotVotePick(id: text) :: text:
 		set {_s} to random number between 0 and 10
 		# 오늘 이미 공개적으로 의심한 사람: 확률이 조금 흔들렸다고 말을 바꾸지 않는다(사람이 보기에 오락가락하지 않게)
 		if {-mt::stance::%{_id}%} is "%{-m::day}%|%{_t}%":
-			add 40 to {_s}
+			if mBotLiar({_id}) is true:
+				add 40 to {_s}
+			else:
+				add mBotTP({_id}, "stance") to {_s}
 		if {_swing} is not "":
 			if {_t} is {_swing}:
 				add 300 to {_s}
@@ -2012,7 +2037,7 @@ function mBotVotePick(id: text) :: text:
 				if {-mt::vdn::%{_t}%} > {_va}:
 					set {_va} to {-mt::vdn::%{_t}%}
 			if mBotScore({_id}, {_t}) > 20:
-				add {_va} * 12 to {_s}
+				add {_va} * mBotTP({_id}, "follow") to {_s}
 			else:
 				add {_v} * 4 to {_s}
 			# 정치인이라고 한 사람: 진짜면 처형되지 않아 하루가 헛되니(실제로 그렇게 진 판이 있다) 확실하지 않으면 피한다
@@ -2034,14 +2059,14 @@ function mBotVotePick(id: text) :: text:
 											if {-mt::claim::%loop-value-2%} is {-mt::claim::%{_t}%}:
 												set {_cl2} to true
 								if {_cl2} is true:
-									if Brain.pm({_id}, {_t}) < 0.6:
-										subtract 80 from {_s}
+									if Brain.pm({_id}, {_t}) < mBotTP({_id}, "clashThr"):
+										subtract mBotTP({_id}, "clashPen") from {_s}
 			# 진짜일 가능성이 큰 중요한 직업(경찰 등)을 처형하면 잃는 것이 크다: 지킬 가치(mBotProtect: 직업 가치 × 시민 팀일 확률) × 0.7 을 뺀다.
 			#   경찰 주장이 둘일 때 반반 확률로 진짜 경찰을 처형하던 문제(12인 20판 중 경찰 1일차 처형 6번). 막판에는 승률 계산이 따진다
 			if mWmEnd() is false:
 				set {_kv} to mBotProtect({_id}, {_t})
 				if {_kv} > 0:
-					subtract {_kv} * 0.7 from {_s}
+					subtract {_kv} * mBotTP({_id}, "keyDisc") from {_s}
 			# 막판(생존자 6명 이하): 이 사람을 처형하면 이길 확률을 끝까지 계산해 가장 높은 사람(mWmEndWin)
 			if mWmEnd() is true:
 				set {_eg} to mWmEndWin({_id}, {_t})

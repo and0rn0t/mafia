@@ -21,6 +21,11 @@ final class Sim {
     static double[] MP = MPD.clone();
     // 난이도(mtest.sk mBotLevel 과 같게): 시민 쪽 "hard" 면 추론에 고수 관점(Brain.hardFactor)을 쓰고 직업이 겹친 둘을 섣불리 처형하지 않는다
     static String townLevel = "normal";
+    // hard 시민의 판단 값(자동 튜닝 대상, Tune 의 town 모드). normal 은 TPD 그대로(mtest.sk 와 같다)
+    static final String[] TPN = {"clashPen", "clashThr", "keyDisc", "follow", "stance"};
+    static final double[] TPD = {80, 0.6, 0.7, 12, 40};
+    static double[] TP = TPD.clone();
+    static double tp(int i) { return "hard".equals(townLevel) ? TP[i] : TPD[i]; }
 
     final Random rnd;
     int n = 12;
@@ -500,7 +505,7 @@ final class Sim {
         for (int t : aliveList()) {
             if (t == b) continue;
             double s = rnd.nextDouble() * 10;
-            if ((day + "|" + t).equals(stance[b])) s += 40;
+            if ((day + "|" + t).equals(stance[b])) s += liar(b) ? 40 : tp(4);
             if (liar(b)) {
                 if (knowsMate(b, t)) s -= 500;
                 if (pub[t] == C) s -= 200;
@@ -514,12 +519,12 @@ final class Sim {
                 else if (pub[t] >= 0) s += pub[t] == C ? -1000 : 400;
                 else s += wm(id[b], t);
                 // mtest.sk 와 같게: 자기도 의심하는 사람이면 남의 결론을 많이 따라간다(표 갈림 막기)
-                s += vdn[t] * (wm(id[b], t) > 20 ? 12 : 4);
+                s += vdn[t] * (wm(id[b], t) > 20 ? tp(3) : 4);
                 // hard: 직업이 겹친 둘(둘 다 살아 있음) 중 하나는 확신(60%)이 없으면 처형하지 않는다
-                if (!end && "hard".equals(townLevel) && pub[t] < 0 && claim[t] != null && Brain.UNIQUE.contains(claim[t]) && pm(id[b], t) < 0.6) {
-                    for (int o : aliveList()) if (o != t && claim[t].equals(claim[o])) { s -= 80; break; }
+                if (!end && "hard".equals(townLevel) && pub[t] < 0 && claim[t] != null && Brain.UNIQUE.contains(claim[t]) && pm(id[b], t) < tp(1)) {
+                    for (int o : aliveList()) if (o != t && claim[t].equals(claim[o])) { s -= tp(0); break; }
                 }
-                if (!end) s -= protect(b, t) * 0.7;
+                if (!end) s -= protect(b, t) * tp(2);
                 else {
                     double eg = Brain.endgame(id[b], cons(b), alc, id[t]);
                     if (eg >= 0) s += eg * 600;
