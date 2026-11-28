@@ -2,6 +2,8 @@
 # [mtest.sk] 혼자 시험하기: 가짜 참가자(봇)를 넣어 게임을 진행한다. 관리자 전용. 실제 게임에는 영향 없음(봇을 넣지 않으면 아무 일도 안 함). 운영 서버에서는 이 파일을 빼도 된다.
 # 명령(관리자 전용):
 #   /mtest start [봇 수]       로비에서 봇(기본 7명)을 넣고 바로 시작한다. 접속 중인 사람(관전 선택 제외) + 봇이 참가자
+#   /mtest start fill [인원]  로비의 사람 수에 맞춰 전체 인원(기본 8)이 되도록 봇을 채워 시작한다
+#   /mtest level easy|normal|hard  봇 난이도({mcfg::botlevel}, 기본 hard)
 #   /mtest role <직업id> [이름]  내(또는 그 참가자의) 직업을 게임 중에 바꾼다(시험용, 직업 중복 검사 없음). 이름은 봇 이름 또는 닉네임
 #   /mtest info                모든 참가자의 직업/팀/생존/이번 밤 선택/투표와 남은 시간
 #   /mtest skip                지금 단계를 바로 끝낸다(남은 시간 1초)
@@ -208,7 +210,8 @@ function mBotScore(b: text, t: text) :: number:
 			if mBotLiar({_b}) is false:
 				set {_w} to mWmScore({_b}, {_t})
 				if {_w} > -9999:
-					return mBotSus({_b}, {_t}) + {_w}
+					# 난이도(mBotNoise): 쉬울수록 판단이 흔들린다
+					return mBotSus({_b}, {_t}) + {_w} + (random number between 0 and mBotNoise())
 	set {_s} to mBotSus({_b}, {_t}) + mBotFacts({_b}, {_t})
 	if {_k} is "evil":
 		add 150 to {_s}
@@ -480,6 +483,8 @@ function mBotInit():
 	delete {-mt::asktime::*}
 	delete {-mt::lastspoke::*}
 	delete {-mt::answer::*}
+	delete {-mt::askv::*}
+	delete {-mt::claimday::*}
 	delete {-mt::loud::*}
 	delete {-mt::framet::*}
 	delete {-mt::fpacc::*}
@@ -871,6 +876,10 @@ function mWmSay(item: text, t: text) :: text:
 			if {-mt::nd::%{_o}%} is not set:
 				return "%mBotRef({_o})% 님도 %{_rn}%%mKoIra({_rn})% 했었는데 %{_rt}% 님도 %{_rn}%%mKoIrae({_rn})%"
 		if {-mt::nd::%{_o}%} is set:
+			# 지난 날의 일이면 "어제 …"(기억해서 말하기)
+			if {-mt::claimday::%{_o}%} is set:
+				if {-mt::claimday::%{_o}%} < {-m::day}:
+					return "어제 %mBotRef({_o})% 님이 %{_rn}%%mKoIra({_rn})% 했다가 밤에 죽었는데 %{_rt}% 님도 %{_rn}%%mKoIrae({_rn})%"
 			return "%mBotRef({_o})% 님이 %{_rn}%%mKoIra({_rn})% 했다가 밤에 죽었는데 %{_rt}% 님도 %{_rn}%%mKoIrae({_rn})%"
 		return "%{_rt}% 님이랑 %mBotRef({_o})% 님 둘 다 %{_rn}%%mKoIrae({_rn})%"
 	if {_f::1} is "pol":
@@ -889,6 +898,12 @@ function mWmSay(item: text, t: text) :: text:
 		set {_rr} to {_f::4}
 		set {_x} to {_f::5}
 		set {_res} to {_f::6}
+		# 지난 일은 그날로 말한다(오늘 아침 보고면 "어젯밤", 그 전이면 "N일차 밤")
+		set {_when} to "어젯밤"
+		set {_rd} to {_f::3} parsed as integer
+		if {_rd} is set:
+			if {_rd} < {-m::day}:
+				set {_when} to "%{_rd}%일차 밤"
 		if {_rr} is "detective":
 			if {_who} is not {_t}:
 				if {_x} is {_t}:
@@ -897,10 +912,10 @@ function mWmSay(item: text, t: text) :: text:
 						replace all "tgt:" in {_y} with ""
 						if {_tc} is not "":
 							set {_rn} to mRoleName({_tc})
-							return "탐정이라는 %mBotRef({_who})% 님 말로는 %{_rt}% 님이 밤에 %mBotRef({_y})% 님에게 능력을 썼대요. %{_rn}%%mKoIra({_rn})% 했는데요"
-						return "탐정이라는 %mBotRef({_who})% 님 말로는 %{_rt}% 님이 밤에 %mBotRef({_y})% 님에게 능력을 썼대요"
+							return "탐정이라는 %mBotRef({_who})% 님 말로는 %{_rt}% 님이 %{_when}%에 %mBotRef({_y})% 님에게 능력을 썼대요. %{_rn}%%mKoIra({_rn})% 했는데요"
+						return "탐정이라는 %mBotRef({_who})% 님 말로는 %{_rt}% 님이 %{_when}%에 %mBotRef({_y})% 님에게 능력을 썼대요"
 					if {_res} is "none":
-						return "탐정이라는 %mBotRef({_who})% 님 말로는 %{_rt}% 님은 밤에 아무것도 안 했대요. 보고랑 안 맞아요"
+						return "탐정이라는 %mBotRef({_who})% 님 말로는 %{_rt}% 님은 %{_when}%에 아무것도 안 했대요. 보고랑 안 맞아요"
 				return ""
 			if {_x} is not "-":
 				return "%{_rt}% 님 탐정 보고가 %mBotRef({_x})% 님 말이랑 안 맞아요"
@@ -952,6 +967,10 @@ function mWmAlive() :: text:
 function mWmProbePick(b: text, c: texts, kind: text) :: text:
 	if {-mt::wmok} is not set:
 		return ""
+	# 쉬운 난이도: 반쯤은 계산 없이(의심 가는 사람을) 조사한다
+	if {mcfg::botlevel} is "easy":
+		if chance of 50%:
+			return ""
 	set {_cons} to mWmCons({_b})
 	set {_al} to mWmAlive()
 	set {_best} to ""
@@ -1515,6 +1534,152 @@ function mBotUnclaimed(b: text) :: number:
 						add 1 to {_n}
 	return {_n}
 
+# ------------------------------------------------------------------ 더 사람처럼 2: 오타, 아침 반응, 끝인사, 복기, 난이도, 말 차례 양보
+# 오타(mBotTypo): 반말·짧게 치는 봇이 가끔(4%) 번호를 하나 틀리게 치고 다음 줄에 고친다("4번 …" → "아 5번 ㅈㅅ"). 뜻은 의도로 이미 반영해서 글만 바뀐다. 아침 보고는 건드리지 않는다
+function mBotTypo(b: text, msg: text) :: text:
+	if mBotReg({_b}) is "polite":
+		return {_msg}
+	if {-mt::isrep::%{_b}%} is set:
+		return {_msg}
+	if {-msim::left} is set:
+		return {_msg}
+	if chance of 96%:
+		return {_msg}
+	if {_msg}.matches("(?s).*&6(\d+)번.*") is false:
+		return {_msg}
+	set {_ns} to {_msg}.replaceAll("(?s)^.*?&6(\d+)번.*$", "$1")
+	set {_n} to {_ns} parsed as integer
+	if {_n} is not set:
+		return {_msg}
+	set {_m} to {_n} + 1
+	if {_m} > size of {-m::players::*}:
+		set {_m} to {_n} - 1
+	if {_m} < 1:
+		return {_msg}
+	set {_x} to {_msg}.replaceFirst("&6%{_n}%번", "&6%{_m}%번")
+	return "%{_x}%^아 %{_n}%번 ㅈㅅ"
+
+# 사람 중 누가 방금(4초 안에) 말했는지: 봇은 말 차례를 양보한다
+function mBotHumanBusy() :: boolean:
+	loop {-m::players::*}:
+		if mIsBot(loop-value) is false:
+			if {-mt::lastspoke::%loop-value%} is set:
+				if {-mau::sec} - {-mt::lastspoke::%loop-value%} <= 4:
+					return true
+	return false
+
+# 아침 반응: 지난 밤 죽은 사람(직업을 밝혔던 사람이면 그 직업)에 한 봇이 짧게 반응한다. 아무도 안 죽었으면 그것에
+function mBotMorningReact(delay: number):
+	if {-msim::left} is set:
+		stop
+	loop {-m::players::*}:
+		if mIsBot(loop-value) is true:
+			if {-m::alive::%loop-value%} is true:
+				add loop-value to {_al::*}
+	if size of {_al::*} is 0:
+		stop
+	if chance of 40%:
+		stop
+	set {_b} to random element of {_al::*}
+	set {_v} to ""
+	loop {-m::dead::*}:
+		if {_v} is "":
+			set {_v} to loop-value
+	if {_v} is "":
+		mBotQueue({_b}, "react_none", {_delay})
+		stop
+	set {_r} to ""
+	if {-mt::claim::%{_v}%} is set:
+		set {_r} to {-mt::claim::%{_v}%}
+	if {_r} is "":
+		mBotQueue({_b}, "react_death|%{_v}%", {_delay})
+	else:
+		mBotQueue({_b}, "react_role|%{_v}%||%{_r}%", {_delay})
+
+# 게임이 끝났을 때 봇이 로비처럼 말한다(살았든 죽었든). 번호 없이 이름만
+function mBotEndSay(b: text, msg: text):
+	loop all players:
+		send colored "&7<%mNameOf({_b})%&7> &f%{_msg}%" to loop-player
+
+# 끝인사와 복기: 게임이 끝나는 순간 한 번(빠른 시뮬레이션 제외)
+function mBotGameEnd():
+	if {-msim::left} is set:
+		stop
+	set {_w} to mWinBase()
+	loop {-m::players::*}:
+		set {_b} to loop-value
+		if mIsBot({_b}) is true:
+			if chance of 45%:
+				set {_tm} to mTeamNow({_b})
+				set {_l::*} to "gg", "ㅋㅋ gg", "gg 수고"
+				if {_w} is not "":
+					if {_w} is {_tm}:
+						set {_l::*} to "gg", "이겼다 ㅋㅋ", "gg 굿"
+					else:
+						set {_l::*} to "gg", "아 아깝다", "gg 다음 판 ㄱ"
+				mBotEndSay({_b}, random element of {_l::*})
+				delete {_l::*}
+	mBotReview()
+
+# 복기: 봇들이 공개된 정보로 본 마피아 확률이 높았던 사람과 그 근거를 모두에게 보여 준다(봇이 왜 그랬는지 알 수 있게)
+function mBotReview():
+	if {-mt::wmok} is not set:
+		stop
+	set {_lines::*} to "&6[복기] &7봇들이 공개된 정보로 본 마피아 확률(높은 순):"
+	set {_done::*} to ""
+	loop 3 times:
+		set {_best} to ""
+		set {_bp} to -1
+		loop {-m::players::*}:
+			set {_x} to loop-value-2
+			if {_done::*} does not contain {_x}:
+				set {_p} to Brain.pm("", {_x})
+				if {_p} > {_bp}:
+					set {_bp} to {_p}
+					set {_best} to {_x}
+		if {_best} is not "":
+			add {_best} to {_done::*}
+			set {_why} to mWmWhy("", {_best})
+			set {_pc} to rounded ({_bp} * 100)
+			set {_ln} to "&f%mNumName({_best})% &e%{_pc}%%%&7 · 실제: %mRoleName({-m::role::%{_best}%})%"
+			if {_why} is not "":
+				set {_ln} to "%{_ln}% &8(%mBotPlain({_why})%)"
+			add {_ln} to {_lines::*}
+	loop {_lines::*}:
+		send colored loop-value to all players
+
+every second:
+	if mState() is "end":
+		if {-mt::endsaid} is not set:
+			set {-mt::endsaid} to true
+			if size of {-mt::bots::*} > 0:
+				mBotGameEnd()
+	else if {-mt::endsaid} is set:
+		delete {-mt::endsaid}
+
+# 난이도({mcfg::botlevel}: easy / normal / hard, 기본 hard): 판단에 섞는 흔들림의 크기. 쉬울수록 봇이 틀린다
+function mBotNoise() :: number:
+	if {mcfg::botlevel} is "easy":
+		return 90
+	if {mcfg::botlevel} is "normal":
+		return 35
+	return 0
+
+# 투표 전에 사람에게 누구 찍을지 묻는다(결론 시간에, 아직 찍을 사람을 말하지 않은 사람에게 하루 한 번). 물었으면 true
+function mBotAskVote(b: text) :: boolean:
+	set {_d} to {-m::day}
+	loop {-m::players::*}:
+		set {_h} to loop-value
+		if mIsBot({_h}) is false:
+			if {-m::alive::%{_h}%} is true:
+				if {-mt::pvh::%{_d}%::%{_h}%} is not set:
+					if {-mt::askv::%{_d}%::%{_h}%} is not set:
+						set {-mt::askv::%{_d}%::%{_h}%} to {_b}
+						set {-mt::asktime::%{_h}%} to {-mau::sec}
+						mBotSpeak({_b}, "ask_vote", {_h}, "", "")
+						return true
+	return false
+
 # 거짓말하는 쪽(마피아 팀·중립 살해자·보조)이 본 t 의 위협 점수. 밤에 죽이거나 막을 사람, 낮에 몰 사람을 고를 때 쓴다(고수의 우선순위):
 #   1) 경찰(주장 하나뿐이거나 공개) > 탐정 > 의사·수호자 > 주술사·기자 > 자경단 순으로 위험하다. 팀원을 마피아로 지목한 경찰은 더 위험하다.
 #   2) 군인을 주장한 사람은 마피아 공격을 한 번 버텨 밤 하나를 버리게 되니 피한다(암살자는 군인을 무시하므로 상관없다).
@@ -1610,7 +1775,8 @@ function mBotThreat(b: text, t: text) :: number:
 			set {_pf} to mBotFacts("", {_t})
 		if {_pf} >= 60:
 			subtract 70 from {_s}
-	return {_s}
+	# 난이도(mBotNoise)
+	return {_s} + (random number between 0 and mBotNoise())
 
 # 살아 있는 다른 참가자 중 점수가 가장 높은 사람(c 목록 안에서). 같은 마피아 팀원은 마피아 팀 봇이 고르지 않는다
 function mBotBest(b: text, c: texts, mode: text) :: text:
@@ -1916,6 +2082,14 @@ function mBotDeclare(b: text):
 	set {_t} to mBotVotePick({_b})
 	if {_t} is "":
 		stop
+	# 오늘 앞서 다른 사람을 의심했는데 결론이 바뀌었으면 그렇다고 말한다(사람처럼 생각을 바꾼 걸 드러낸다)
+	set {_chg} to ""
+	if {-mt::stance::%{_b}%} is set:
+		set {_sf::*} to split {-mt::stance::%{_b}%} at "|"
+		if {_sf::1} is "%{-m::day}%":
+			if {_sf::2} is not {_t}:
+				if {-m::alive::%{_sf::2}%} is true:
+					set {_chg} to {_sf::2}
 	set {-mt::vdecl::%{_b}%} to {_t}
 	if mBotLiar({_b}) is true:
 		set {-mt::wmsp} to {_b}
@@ -1941,6 +2115,12 @@ function mBotDeclare(b: text):
 				if {_why} is "":
 					set {_why} to {_inf}
 					set {_inf} to ""
+	# 생각이 바뀐 것을 드러낸다
+	if {_chg} is not "":
+		if {_why} is not "":
+			set {_why} to "아까는 %mBotRefS({_chg})% 님이라고 했는데 생각이 바뀌었어요^%{_why}%"
+		else:
+			set {_why} to "아까는 %mBotRefS({_chg})% 님이라고 했는데 생각이 바뀌었어요"
 	# 이 결론이 채팅에 나온 뒤에 다른 봇이 따라가도록 결론 수는 말이 나온 순간 센다(mBotFxRun "decl")
 	set {_rs} to "0"
 	if {_why} is not "":
@@ -2080,10 +2260,14 @@ function mBotSetClaim(s: text, r: text):
 	if {-mt::claim::%{_s}%} is {_r}:
 		stop
 	# 늦은 직업 주장: 아침 보고 없이, 오늘 지목당한 뒤에야 처음 직업을 밝힘(행동 단서)
+	#   사람은 정식 아침 보고를 하지 않으니 봇만 따진다(사람이 불리하게 몰리지 않게)
 	if {-mt::claim::%{_s}%} is not set:
-		if {-mt::accd::%{_s}%} is {-m::day}:
-			if {-mt::rep::%{_s}%::%{-m::day}%} is not set:
-				set {-mt::late::%{_s}%} to true
+		# 처음 직업을 밝힌 날(지난 일을 말할 때 "어제 …" 로, mWmSay)
+		set {-mt::claimday::%{_s}%} to {-m::day}
+		if mIsBot({_s}) is true:
+			if {-mt::accd::%{_s}%} is {-m::day}:
+				if {-mt::rep::%{_s}%::%{-m::day}%} is not set:
+					set {-mt::late::%{_s}%} to true
 	# 사람이 밤에 능력을 쓰는 직업을 밝혔는데 결과를 말하지 않았으면 한 봇이 이어서 묻는다
 	if mIsBot({_s}) is false:
 		if mState() is "day":
@@ -2818,7 +3002,7 @@ function mBotLine(kind: text) :: text:
 		# 근거를 들어 맞받기(가능한 세계 추론으로 찾은, 나를 지목한 사람을 의심할 근거)
 		set {_l::*} to "저 아니에요^오히려 @x", "왜 저예요?^@x^저보다 @t 님이 더 수상해요"
 	else if {_kind} is "defend":
-		set {_l::*} to "저 시민이에요^오히려 @t 님이 수상해요", "왜 저예요? 저 아니에요", "저 몰아가지 마세요^@t 님이 더 이상해요"
+		set {_l::*} to "저 시민이에요^오히려 @t 님이 수상해요", "왜 저예요? 저 아니에요", "저 몰아가지 마세요^@t 님이 더 이상해요", "아 진짜 아니라고요", "왜 자꾸 저예요 ㅋㅋ^저 아니에요", "저 아니에요 진짜로"
 	else if {_kind} is "fake_police":
 		set {_l::*} to "저 경찰인데요^@t 님 마피아 나왔어요", "제가 진짜 경찰이에요^@t 님 거짓말이에요"
 	else if {_kind} is "agree":
@@ -2843,13 +3027,27 @@ function mBotLine(kind: text) :: text:
 	else if {_kind} is "vote":
 		set {_l::*} to "@t 님 찍었어요", "저는 @t 님", "@t 님 투표했어요"
 	else if {_kind} is "idle":
-		set {_l::*} to "아직 확실한 건 없네요", "보고 겹치는 사람부터 봐요", "다들 누구 의심해요?"
+		set {_l::*} to "아직 확실한 건 없네요", "보고 겹치는 사람부터 봐요", "다들 누구 의심해요?", "흠 다들 조용하네요", "아직 말 안 한 사람들 얘기 좀 들어 봐요"
 	else if {_kind} is "agree_why":
 		# 같은 근거를 먼저 말한 사람(@u)에게 동의(@x = 추론)
 		set {_l::*} to "@u 님 말 맞아요^@x^저도 @t 님 찍을게요", "맞아요. @x^저도 @t 님이요"
 	else if {_kind} is "counter_clash":
 		# 마피아 팀: 직업이 겹친 팀원(@u)을 감싸고 상대(@t)를 사칭자로
 		set {_l::*} to "진짜 @r~eun @u 님 같아요^@t 님 사칭 같아요", "@u 님 보고가 더 말이 돼요^@t 님 가짜 같아요"
+	else if {_kind} is "react_none":
+		set {_l::*} to "오 아무도 안 죽었네", "의사 나이스?", "어젯밤 조용했네요"
+	else if {_kind} is "react_death":
+		set {_l::*} to "아 @t 님 죽었네", "@t 님 ㅠㅠ", "아 @t 님이네"
+	else if {_kind} is "react_role":
+		# 직업을 밝혔던 사람이 죽었을 때(@r)
+		set {_l::*} to "아 @r 죽었네", "@t 님 @r~ira 했는데 죽었네요", "의사 뭐함 ㅠ @r 죽었잖아요"
+	else if {_kind} is "ask_vote":
+		set {_l::*} to "@t 님은 누구 찍을 거예요?", "@t 님 생각은요? 누구 같아요?"
+	else if {_kind} is "hum_agree":
+		# 사람(@u)의 지목에 맞장구
+		set {_l::*} to "@u 님 말 일리 있어요. @t 님 저도 좀 걸렸어요", "ㅇㅇ @t 님 저도 그 생각 했어요"
+	else if {_kind} is "hum_disagree":
+		set {_l::*} to "음 @u 님, @t 님은 저는 아직 잘 모르겠어요", "@t 님은 그렇게까지 수상하진 않은 것 같은데요"
 	else if {_kind} is "ask_role":
 		# 직업을 밝히지 않은 사람에게 묻기(사람에게 말 걸기)
 		set {_l::*} to "@t 님은 직업 뭐예요?", "@t 님 아직 말이 없네요. 어젯밤 뭐 했어요?", "@t 님 생각은 어때요? 직업도 말해 줘요"
@@ -2951,7 +3149,8 @@ function mBotTypeWait(b: text, msg: text) :: number:
 		set {-mt::repnext} to {_now} + {_d}
 	# 한 번에 한 봇씩 차례로 말한다: 다른 봇이 아직 말하는 중이면(여러 줄 포함) 그 말이 다 나온 뒤에 나온다(줄이 서로 끼어들지 않게). 치는 건 그동안 같이 친다
 	if {-mt::gfree} is set:
-		set {_g} to {-mt::gfree} - {_now} + 0.8
+		# 다른 봇 말과의 간격을 일정하지 않게(사람처럼 0.8~3초)
+		set {_g} to {-mt::gfree} - {_now} + 0.8 + random number between 0 and 2.2
 		if {_g} > {_d}:
 			set {_d} to {_g}
 	set {-mt::gfree} to {_now} + {_d}
@@ -2963,6 +3162,8 @@ function mBotTypeWait(b: text, msg: text) :: number:
 function mBotSay(b: text, msg: text, fx: text = ""):
 	# 짧게 치는 봇은 여러 줄 말을 근거 한 줄 + 결론으로 줄인다
 	set {_msg} to mBotTerse({_b}, {_msg})
+	# 가끔 번호를 틀리게 치고 고친다(사람처럼, mBotTypo)
+	set {_msg} to mBotTypo({_b}, {_msg})
 	# 차례를 너무 오래(20초 넘게) 기다려야 하는 지목·반박 같은 말은 버린다(나올 때쯤이면 흐름이 지나 있다). 아침 보고·투표 결론·사람에게 하는 대답은 버리지 않는다
 	if {_fx} starts with "ie|":
 		if {-mt::gfree} is set:
@@ -3090,6 +3291,27 @@ function mBotClaim(s: text, t: text, kind: text):
 	# 오늘 고발당한 사람(시민으로 공개된 사람이 몰리면 봇이 막아 준다)
 	if {_kind} is "mafia":
 		set {-mt::accd::%{_t}%} to {-m::day}
+		# 사람이 누군가를 지목하면 한 봇이 동의하거나 반대 의견을 말한다(사람 말에 반응하기)
+		if mIsBot({_s}) is false:
+			if mState() is "day":
+				if chance of 60%:
+					loop {-m::players::*}:
+						if mIsBot(loop-value) is true:
+							if {-m::alive::%loop-value%} is true:
+								if loop-value is not {_t}:
+									add loop-value to {_rb::*}
+					if size of {_rb::*} > 0:
+						set {_rr} to random element of {_rb::*}
+						if mBotLiar({_rr}) is true:
+							set {_rsc} to mWmScore("", {_t})
+							if mBotK({_rr}, {_t}) is "mafia":
+								set {_rsc} to -100
+						else:
+							set {_rsc} to mBotScore({_rr}, {_t})
+						if {_rsc} >= 40:
+							mBotQueue({_rr}, "hum_agree|%{_t}%|%{_s}%", random integer between 2 and 5)
+						else if {_rsc} < 10:
+							mBotQueue({_rr}, "hum_disagree|%{_t}%|%{_s}%", random integer between 2 and 5)
 	# 맞장구는 한 번에 한 봇만(우르르 몰아가지 않게)
 	set {_ag} to false
 	loop {-m::players::*}:
@@ -4609,7 +4831,8 @@ function mBotMafiaPlan():
 			set {_m} to random element of {_l::*}
 			if {_i} is {_n}:
 				if {_human} is true:
-					set {_m} to "%{_m}% 서로 다른 사람을 노려요. 원하는 대상 있으면 번호 말해 주세요"
+					# 사람 팀원이 있으면 먼저 의견을 묻는다(사람이 번호를 말하면 봇이 그 사람을 맡는다, mBotMafiaHear)
+					set {_m} to "누구 죽일까요? 저는 %mBotRef({_t})% 생각 중이에요. 다른 데 원하면 번호 말해 주세요"
 			mBotMafiaSay({_b}, {_m})
 			delete {_l::*}
 
@@ -4708,6 +4931,8 @@ every second:
 			delete {-mt::vdfr::*}
 			delete {-mt::saidtxt::*}
 			mBotLearn()
+			# 아침 반응(누가 죽었는지에 한 봇이 짧게, mBotMorningReact)
+			mBotMorningReact(mStgMorningLen() + random integer between 2 and 4)
 			# 아침 보고: 사람처럼 할 말이 있는 봇 위주로(mBotWillReport), 번호 순서가 아니라 섞인 순서로 3초 간격
 			#   (예전에는 살아 있는 봇 모두가 번호 순으로 정식 보고를 해 봇인 티가 났다)
 			set {_ri} to 0
@@ -4800,8 +5025,13 @@ every second:
 					if {-mt::talk::%{_id}%::%{_k}%} is set:
 						subtract 1 from {-mt::talk::%{_id}%::%{_k}%}
 						if {-mt::talk::%{_id}%::%{_k}%} <= 0:
-							delete {-mt::talk::%{_id}%::%{_k}%}
-							mBotTalk({_id})
+							# 사람이 방금 말했으면 차례를 양보하고 조금 뒤에 말한다(아침 보고는 순서대로)
+							if mBotHumanBusy() is true:
+								if {-mt::repdue::%{_id}%} is not set:
+									set {-mt::talk::%{_id}%::%{_k}%} to 3
+							if {-mt::talk::%{_id}%::%{_k}%} <= 0:
+								delete {-mt::talk::%{_id}%::%{_k}%}
+								mBotTalk({_id})
 				# 토론이 끝나기 전에 투표할 사람을 결론 낸다(30초 남았을 때부터 하나씩, 12초 남으면 아직 안 한 봇은 바로)
 				if {-mt::vdecl::%{_id}%} is not set:
 					if {-mt::repdue::%{_id}%} is not set:
@@ -4815,6 +5045,9 @@ every second:
 						if {-m::left} <= {_dl1}:
 							mBotDeclare({_id})
 						else if {-m::left} <= {_dl2}:
+							# 투표 전에 사람에게 누구 찍을지 묻는다(가끔, mBotAskVote)
+							if chance of 6%:
+								mBotAskVote({_id})
 							# 사람에게 물은 답을 기다리는 동안은 결론을 미룬다(마지막 12초 제외)
 							if mBotWaitingHuman() is false:
 								if chance of {_dc}%:
@@ -5080,7 +5313,7 @@ command /mtest [<text>] [<text>] [<text>]:
 		set {_me} to "%uuid of player%"
 		set {_a} to arg-1
 		if {_a} is not set:
-			send "&7사용법: /mtest start [봇 수] | sim <판 수> [인원] | sim stop | role <직업id> [이름] | info | ai <이름> | llm ... | skip | kill <이름> | auto | stop"
+			send "&7사용법: /mtest start [봇 수 | fill [인원]] | level easy|normal|hard | sim <판 수> [인원] | sim stop | role <직업id> [이름] | info | ai <이름> | llm ... | skip | kill <이름> | auto | stop"
 			stop
 		# 빠른 시뮬레이션: /mtest sim <판 수> [인원 6~12] | /mtest sim stop
 		if {_a} is "sim":
@@ -5126,7 +5359,15 @@ command /mtest [<text>] [<text>] [<text>]:
 				send "&c게임이 이미 진행 중입니다. /mtest stop 으로 먼저 끝내 주세요."
 				stop
 			set {_n} to 7
-			if arg-2 is set:
+			# /mtest start fill [전체 인원=8]: 로비의 사람 수에 맞춰 전체 인원이 되도록 봇을 채운다
+			if arg-2 is "fill":
+				set {_tot} to 8
+				if arg-3 is set:
+					set {_tot} to arg-3 parsed as integer
+					if {_tot} is not set:
+						set {_tot} to 8
+				set {_n} to {_tot} - size of mLobbyPlayers()
+			else if arg-2 is set:
 				set {_n} to arg-2 parsed as integer
 				if {_n} is not set:
 					send "&c봇 수를 숫자로 입력해 주세요."
@@ -5160,6 +5401,17 @@ command /mtest [<text>] [<text>] [<text>]:
 				send "&c시작하지 못했습니다. (위의 이유를 확인해 주세요)"
 				stop
 			send "&6[시험] &7봇 %{_n}%명과 게임을 시작했습니다. /mtest info 로 직업을 볼 수 있습니다."
+			stop
+		# 봇 난이도: /mtest level easy|normal|hard ({mcfg::botlevel}, 기본 hard). 쉬울수록 봇의 판단이 흔들린다(mBotNoise)
+		if {_a} is "level":
+			if arg-2 is "easy" or "normal" or "hard":
+				set {mcfg::botlevel} to arg-2
+				send "&6[시험] &7봇 난이도를 %arg-2%(으)로 바꿨습니다."
+				stop
+			set {_lv} to "hard"
+			if {mcfg::botlevel} is set:
+				set {_lv} to {mcfg::botlevel}
+			send "&7사용법: /mtest level easy|normal|hard (지금: %{_lv}%)"
 			stop
 		# AI(말하기) 설정: 게임 중이 아니어도 된다
 		if {_a} is "llm":
