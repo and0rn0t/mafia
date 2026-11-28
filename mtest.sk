@@ -1575,8 +1575,19 @@ function mBotVotePick(id: text) :: text:
 					add {_pf} * 0.6 to {_s}
 			add mBotSus({_id}, {_t}) to {_s}
 		else:
-			# 시민 쪽: 아는 것 + 공개된 사실 + 의심. 남의 표는 조금만 따라간다(말 많은 사람에게 우르르 몰리지 않게)
-			add {_v} * 4 to {_s}
+			# 시민 쪽: 아는 것 + 공개된 사실 + 의심. 남의 표(투표 중이면 실제 표, 토론 중이면 밝힌 결론 전부)는
+			#   자기도 어느 정도 의심하는 사람이면 많이 따라간다(확률이 비슷한 두 후보에 표가 반반 갈려 처형 없이 넘어가지 않게: 12인 20판에 동점 15일),
+			#   의심하지 않는 사람이면 근거 있는 결론만 조금 따라간다(근거 없는 몰아가기에 우르르 몰리지 않게)
+			set {_va} to 0
+			if {-m::votes::%{_t}%} is set:
+				add {-m::votes::%{_t}%} to {_va}
+			if {-mt::vdn::%{_t}%} is set:
+				if {-mt::vdn::%{_t}%} > {_va}:
+					set {_va} to {-mt::vdn::%{_t}%}
+			if mBotScore({_id}, {_t}) > 20:
+				add {_va} * 12 to {_s}
+			else:
+				add {_v} * 4 to {_s}
 			# 정치인이라고 한 사람: 진짜면 처형되지 않아 하루가 헛되니(실제로 그렇게 진 판이 있다) 확실하지 않으면 피한다
 			if {-mt::claim::%{_t}%} is "politician":
 				if {-m::pubrole::%{_t}%} is not set:
@@ -1614,6 +1625,29 @@ function mTestVote(id: text):
 			set {_sw} to mBotSwing({_id})
 			if {_sw} is not "":
 				set {_best} to {_sw}
+	# 시민: 내가 밝힌 후보가 실제 표에서 밀리고, 나도 비슷하게 의심하는 선두 후보가 있으면 표를 옮긴다(표가 갈려 동점으로 처형 없이 넘어가지 않게)
+	if mBotLiar({_id}) is false:
+		if {_best} is not "":
+			set {_ld} to ""
+			set {_lv} to 0
+			loop {-m::players::*}:
+				if loop-value is not {_id}:
+					if {-m::alive::%loop-value%} is true:
+						if {-m::votes::%loop-value%} is set:
+							if {-m::votes::%loop-value%} > {_lv}:
+								set {_lv} to {-m::votes::%loop-value%}
+								set {_ld} to loop-value
+			if {_ld} is not "":
+				if {_ld} is not {_best}:
+					set {_bv} to 0
+					if {-m::votes::%{_best}%} is set:
+						set {_bv} to {-m::votes::%{_best}%}
+					if {_lv} > {_bv}:
+						if {_lv} >= 2:
+							set {_sl} to mBotScore({_id}, {_ld})
+							if {_sl} > 20:
+								if {_sl} >= mBotScore({_id}, {_best}) - 40:
+									set {_best} to {_ld}
 	if {_best} is "":
 		if chance of 8%:
 			stop

@@ -507,7 +507,8 @@ final class Sim {
                 else if ("T".equals(k)) s -= 500;
                 else if (pub[t] >= 0) s += pub[t] == C ? -1000 : 400;
                 else s += wm(id[b], t);
-                s += vdn[t] * 4;
+                // mtest.sk 와 같게: 자기도 의심하는 사람이면 남의 결론을 많이 따라간다(표 갈림 막기)
+                s += vdn[t] * (wm(id[b], t) > 20 ? 12 : 4);
                 if (!end) s -= protect(b, t) * 0.7;
                 else {
                     double eg = Brain.endgame(id[b], cons(b), alc, id[t]);
